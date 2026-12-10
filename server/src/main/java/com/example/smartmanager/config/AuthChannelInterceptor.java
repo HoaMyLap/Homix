@@ -92,6 +92,23 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
             if (projOpt.isEmpty() || !securityService.hasPermission(projOpt.get().getWorkspaceId(), userId, "PROJECT_VIEW")) {
                 throw new AccessDeniedException("Không có quyền truy cập kênh Dự án này.");
             }
+        } else if (destination.startsWith("/topic/chat/")) {
+            String remainder = destination.substring("/topic/chat/".length());
+            String[] parts = remainder.split("/");
+            if (parts.length >= 2) {
+                String targetType = parts[0].toLowerCase();
+                UUID targetId = UUID.fromString(parts[1]);
+                if ("workspace".equals(targetType)) {
+                    if (!securityService.hasPermission(targetId, userId, "WORKSPACE_VIEW")) {
+                        throw new AccessDeniedException("Không có quyền truy cập phòng chat Workspace này.");
+                    }
+                } else if ("project".equals(targetType)) {
+                    Optional<ProjectEntity> projOpt = projectRepository.findById(targetId);
+                    if (projOpt.isEmpty() || !securityService.hasPermission(projOpt.get().getWorkspaceId(), userId, "PROJECT_VIEW")) {
+                        throw new AccessDeniedException("Không có quyền truy cập phòng chat Dự án này.");
+                    }
+                }
+            }
         }
     }
 }

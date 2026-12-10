@@ -181,33 +181,121 @@ public class CommentService {
     }
 
     public List<CommentEntity> getTaskComments(String taskId) {
-        List<CommentEntity> all = commentRepository.findByTaskIdOrderByCreatedAtAsc(UUID.fromString(taskId));
+        UUID taskUuid = UUID.fromString(taskId);
+        List<CommentEntity> all = commentRepository.findByTaskIdOrderByCreatedAtAsc(taskUuid);
+        if (all.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+
+        java.util.Map<UUID, CommentEntity> byId = new java.util.HashMap<>();
+        for (CommentEntity c : all) {
+            byId.put(c.getId(), c);
+        }
+
         List<CommentEntity> roots = all.stream()
-                .filter(c -> c.getParentCommentId() == null)
+                .filter(c -> c.getParentCommentId() == null || !byId.containsKey(c.getParentCommentId()))
                 .sorted((c1, c2) -> c2.getCreatedAt().compareTo(c1.getCreatedAt()))
                 .toList();
 
         List<CommentEntity> replies = all.stream()
-                .filter(c -> c.getParentCommentId() != null)
+                .filter(c -> c.getParentCommentId() != null && byId.containsKey(c.getParentCommentId()))
                 .sorted((c1, c2) -> c1.getCreatedAt().compareTo(c2.getCreatedAt()))
                 .toList();
 
-        java.util.List<CommentEntity> sortedList = new java.util.ArrayList<>();
+        // Tìm gốc (root ancestor) cho bình luận trả lời nhiều tầng (multi-level nested reply)
+        java.util.Map<UUID, java.util.List<CommentEntity>> repliesByRoot = new java.util.HashMap<>();
+        for (CommentEntity reply : replies) {
+            UUID currParentId = reply.getParentCommentId();
+            int guard = 0;
+            while (currParentId != null && byId.containsKey(currParentId) && guard++ < 20) {
+                CommentEntity parent = byId.get(currParentId);
+                if (parent.getParentCommentId() == null || !byId.containsKey(parent.getParentCommentId())) {
+                    break;
+                }
+                currParentId = parent.getParentCommentId();
+            }
+            if (currParentId != null) {
+                repliesByRoot.computeIfAbsent(currParentId, k -> new java.util.ArrayList<>()).add(reply);
+            }
+        }
+
+        java.util.List<CommentEntity> sortedList = new java.util.ArrayList<>(all.size());
         for (CommentEntity root : roots) {
             sortedList.add(root);
-            for (CommentEntity reply : replies) {
-                if (reply.getParentCommentId().equals(root.getId())) {
-                    sortedList.add(reply);
+            java.util.List<CommentEntity> threadReplies = repliesByRoot.get(root.getId());
+            if (threadReplies != null) {
+                sortedList.addAll(threadReplies);
+            }
+        }
+
+        TaskEntity task = taskRepository.findById(taskUuid).orElse(null);
+        enrichCommentsBatch(sortedList, task);
+
+        return sortedList;
+    }
+
+    private void enrichCommentsBatch(List<CommentEntity> comments, TaskEntity task) {
+        if (comments == null || comments.isEmpty()) return;
+
+        java.util.Set<UUID> authorIds = new java.util.HashSet<>();
+        for (CommentEntity c : comments) {
+            if (c.getUserId() != null) {
+                authorIds.add(c.getUserId());
+            }
+        }
+
+        java.util.Map<UUID, com.example.smartmanager.users.UserEntity> usersById = new java.util.HashMap<>();
+        for (com.example.smartmanager.users.UserEntity u : userRepository.findAllById(authorIds)) {
+            usersById.put(u.getId(), u);
+        }
+
+        UUID wsId = null;
+        if (task != null && task.getProjectId() != null) {
+            wsId = projectRepository.findById(task.getProjectId())
+                    .map(com.example.smartmanager.projects.ProjectEntity::getWorkspaceId)
+                    .orElse(null);
+        }
+
+        java.util.Map<UUID, com.example.smartmanager.workspaces.WorkspaceMemberEntity> wsMembersByUser = new java.util.HashMap<>();
+        java.util.Set<UUID> customRoleIds = new java.util.HashSet<>();
+        if (wsId != null) {
+            for (com.example.smartmanager.workspaces.WorkspaceMemberEntity wm : workspaceMemberRepository.findByIdWorkspaceId(wsId)) {
+                wsMembersByUser.put(wm.getId().getUserId(), wm);
+                if (wm.getRoleId() != null) {
+                    customRoleIds.add(wm.getRoleId());
                 }
             }
         }
-        
-        TaskEntity task = taskRepository.findById(UUID.fromString(taskId)).orElse(null);
-        for (CommentEntity c : sortedList) {
-            enrichComment(c, task);
+
+        java.util.Map<UUID, String> customRoleNames = new java.util.HashMap<>();
+        if (!customRoleIds.isEmpty()) {
+            for (com.example.smartmanager.workspaces.WorkspaceRoleEntity role : workspaceRoleRepository.findAllById(customRoleIds)) {
+                customRoleNames.put(role.getId(), role.getName());
+            }
         }
-        
-        return sortedList;
+
+        for (CommentEntity comment : comments) {
+            com.example.smartmanager.users.UserEntity author = usersById.get(comment.getUserId());
+            if (author != null) {
+                comment.setAuthorName(author.getFullname());
+                comment.setAuthorAvatarUrl(author.getAvatarUrl());
+            }
+            if (task != null) {
+                com.example.smartmanager.workspaces.WorkspaceMemberEntity wm = wsMembersByUser.get(comment.getUserId());
+                if (wm != null) {
+                    if (wm.getRoleId() != null && customRoleNames.containsKey(wm.getRoleId())) {
+                        comment.setWorkspaceRole(customRoleNames.get(wm.getRoleId()));
+                    } else {
+                        comment.setWorkspaceRole(wm.getRole());
+                    }
+                }
+                if (task.getProjectId() != null && comment.getUserId() != null) {
+                    projectMemberRepository.findById(new ProjectMemberId(task.getProjectId(), comment.getUserId()))
+                            .ifPresent(pm -> comment.setProjectRole(pm.getRole()));
+                }
+                comment.setIsTaskAssignee(task.getAssigneeId() != null && task.getAssigneeId().equals(comment.getUserId()));
+            }
+        }
     }
 
     @Transactional
@@ -285,7 +373,17 @@ public class CommentService {
         CommentEntity comment = commentRepository.findById(UUID.fromString(commentId))
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy bình luận"));
 
+        TaskEntity task = taskRepository.findById(comment.getTaskId()).orElse(null);
         UUID userUuid = UUID.fromString(userId);
+        if (task != null && task.getProjectId() != null) {
+            boolean isMember = projectMemberRepository.findById(new ProjectMemberId(task.getProjectId(), userUuid)).isPresent()
+                    || projectRepository.findById(task.getProjectId())
+                            .flatMap(p -> workspaceMemberRepository.findById(new WorkspaceMemberId(p.getWorkspaceId(), userUuid)))
+                            .isPresent();
+            if (!isMember) {
+                throw new org.springframework.security.access.AccessDeniedException("Bạn không có quyền tương tác với bình luận này");
+            }
+        }
         boolean isLikedNow = !comment.getLikedUserIds().contains(userUuid);
         if (comment.getLikedUserIds().contains(userUuid)) {
             comment.getLikedUserIds().remove(userUuid);
@@ -295,7 +393,6 @@ public class CommentService {
 
         CommentEntity saved = commentRepository.save(comment);
 
-        TaskEntity task = taskRepository.findById(saved.getTaskId()).orElse(null);
         enrichComment(saved, task);
         if (task != null) {
             // Gửi thông báo cho tác giả nếu được thích và họ không đang xem thảo luận

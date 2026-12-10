@@ -143,7 +143,7 @@ export default function ProfilePage() {
     }
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordErr('');
     setPasswordMsg('');
@@ -159,13 +159,26 @@ export default function ProfilePage() {
     }
 
     setPasswordSaving(true);
-    setTimeout(() => {
+    try {
+      await api.users.changePassword({
+        currentPassword,
+        newPassword,
+      });
       setPasswordMsg(language === 'vi' ? 'Đã bảo mật và đổi mật khẩu tài khoản thành công!' : 'Password updated successfully!');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+    } catch (err: unknown) {
+      setPasswordErr(
+        err instanceof Error
+          ? err.message
+          : language === 'vi'
+          ? 'Đổi mật khẩu thất bại.'
+          : 'Failed to change password.'
+      );
+    } finally {
       setPasswordSaving(false);
-    }, 1000);
+    }
   };
 
   const handleCancelSubscription = async () => {

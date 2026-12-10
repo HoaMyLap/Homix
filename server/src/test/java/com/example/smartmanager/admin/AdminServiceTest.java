@@ -63,15 +63,20 @@ public class AdminServiceTest {
     @Test
     void getDashboardStats_CalculatesMetricsCorrectly() {
         when(userRepository.count()).thenReturn(10L);
-        when(userRepository.findAll()).thenReturn(List.of(user));
+        when(userRepository.countBySubscriptionPlanIgnoreCase("PRO")).thenReturn(2L);
+        when(userRepository.countBySubscriptionPlanIgnoreCase("ENTERPRISE")).thenReturn(1L);
         when(workspaceRepository.count()).thenReturn(5L);
         when(projectRepository.count()).thenReturn(12L);
-        when(paymentOrderRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(paymentOrder));
+        when(paymentOrderRepository.count()).thenReturn(1L);
+        when(paymentOrderRepository.sumCompletedRevenue()).thenReturn(100000L);
+        when(paymentOrderRepository.findTop10ByOrderByCreatedAtDesc()).thenReturn(List.of(paymentOrder));
 
         var stats = adminService.getDashboardStats();
 
         assertNotNull(stats);
         assertEquals(10L, stats.get("totalUsers"));
+        assertEquals(2L, stats.get("proUsers"));
+        assertEquals(1L, stats.get("enterpriseUsers"));
         assertEquals(5L, stats.get("totalWorkspaces"));
         assertEquals(12L, stats.get("totalProjects"));
         assertEquals(100000L, stats.get("totalRevenue"));

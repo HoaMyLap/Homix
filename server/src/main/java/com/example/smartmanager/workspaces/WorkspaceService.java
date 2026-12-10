@@ -42,6 +42,13 @@ public class WorkspaceService {
     private final TaskFileRepository taskFileRepository;
     private final TaskRepository taskRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.smartmanager.minio.MinioService minioService;
+
+    private String refreshUrl(String url) {
+        return minioService != null ? minioService.refreshPresignedUrlIfNeeded(url) : url;
+    }
+
     public WorkspaceService(
             WorkspaceRepository workspaceRepository,
             WorkspaceMemberRepository workspaceMemberRepository,
@@ -71,13 +78,30 @@ public class WorkspaceService {
         this.taskRepository = taskRepository;
     }
 
+    public static final int FREE_PLAN_MAX_WORKSPACES = 3;
+
     @Transactional
     public WorkspaceEntity createWorkspace(WorkspaceEntity workspace, String ownerId) {
-        workspace.setOwnerId(UUID.fromString(ownerId));
+        UUID ownerUuid = UUID.fromString(ownerId);
+        userRepository.findById(ownerUuid).ifPresent(owner -> {
+            String plan = owner.getSubscriptionPlan() != null ? owner.getSubscriptionPlan() : "FREE";
+            boolean isSystemAdmin = "ADMIN".equalsIgnoreCase(owner.getSystemRole());
+            if (!isSystemAdmin && "FREE".equalsIgnoreCase(plan)) {
+                long ownedCount = workspaceRepository.countByOwnerId(ownerUuid);
+                if (ownedCount >= FREE_PLAN_MAX_WORKSPACES) {
+                    throw new IllegalArgumentException(
+                            "Gói Miễn Phí (FREE) giới hạn tối đa " + FREE_PLAN_MAX_WORKSPACES +
+                            " Workspace sở hữu. Vui lòng nâng cấp lên gói PRO hoặc ENTERPRISE để tạo không giới hạn."
+                    );
+                }
+            }
+        });
+
+        workspace.setOwnerId(ownerUuid);
         WorkspaceEntity savedWorkspace = workspaceRepository.save(workspace);
 
         // Thêm người tạo làm ADMIN trong bảng workspace_members
-        WorkspaceMemberId memberId = new WorkspaceMemberId(savedWorkspace.getId(), UUID.fromString(ownerId));
+        WorkspaceMemberId memberId = new WorkspaceMemberId(savedWorkspace.getId(), ownerUuid);
         WorkspaceMemberEntity member = new WorkspaceMemberEntity(memberId, "ADMIN", java.time.LocalDateTime.now());
         workspaceMemberRepository.save(member);
 
@@ -281,11 +305,16 @@ public class WorkspaceService {
 
     public List<WorkspaceFileEntity> getWorkspaceFiles(String workspaceId, String folderId) {
         UUID wsId = UUID.fromString(workspaceId);
+        List<WorkspaceFileEntity> files;
         if (folderId == null || folderId.trim().isEmpty() || "null".equalsIgnoreCase(folderId)) {
-            return workspaceFileRepository.findByWorkspaceIdAndFolderIdIsNull(wsId);
+            files = workspaceFileRepository.findByWorkspaceIdAndFolderIdIsNull(wsId);
         } else {
-            return workspaceFileRepository.findByWorkspaceIdAndFolderId(wsId, UUID.fromString(folderId));
+            files = workspaceFileRepository.findByWorkspaceIdAndFolderId(wsId, UUID.fromString(folderId));
         }
+        for (WorkspaceFileEntity f : files) {
+            f.setUrl(refreshUrl(f.getUrl()));
+        }
+        return files;
     }
 
     @Transactional
@@ -301,6 +330,17 @@ public class WorkspaceService {
         }
         folder.setCreatedAt(java.time.LocalDateTime.now());
         return workspaceFolderRepository.save(folder);
+    }
+
+    @Transactional
+    public void deleteWorkspaceFolder(String workspaceId, String folderId) {
+        UUID fId = UUID.fromString(folderId);
+        WorkspaceFolderEntity folder = workspaceFolderRepository.findById(fId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thư mục"));
+        if (!folder.getWorkspaceId().toString().equals(workspaceId)) {
+            throw new IllegalArgumentException("Thư mục không thuộc Workspace này");
+        }
+        deleteWorkspaceFolderRecursive(fId);
     }
 
     @Transactional
@@ -335,6 +375,17 @@ public class WorkspaceService {
     }
 
     @Transactional
+    public void deleteWorkspaceFile(String workspaceId, String fileId) {
+        UUID fId = UUID.fromString(fileId);
+        WorkspaceFileEntity file = workspaceFileRepository.findById(fId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tệp tin"));
+        if (!file.getWorkspaceId().toString().equals(workspaceId)) {
+            throw new IllegalArgumentException("Tệp tin không thuộc Workspace này");
+        }
+        workspaceFileRepository.deleteById(fId);
+    }
+
+    @Transactional
     public void deleteWorkspaceFile(String fileId) {
         workspaceFileRepository.deleteById(UUID.fromString(fileId));
     }
@@ -356,7 +407,7 @@ public class WorkspaceService {
             documents.add(new AccessibleDocumentDto(
                     file.getId().toString(),
                     file.getName(),
-                    file.getUrl(),
+                    refreshUrl(file.getUrl()),
                     file.getSize(),
                     file.getType(),
                     file.getUploadedAt(),
@@ -366,21 +417,24 @@ public class WorkspaceService {
         }
         
         List<ProjectEntity> allProjects = projectRepository.findByWorkspaceId(wsId);
+        java.util.Map<UUID, ProjectEntity> accessibleProjectsById = new java.util.HashMap<>();
         for (ProjectEntity project : allProjects) {
-            boolean hasProjectAccess = isWorkspaceAdmin;
-            if (!hasProjectAccess) {
-                hasProjectAccess = projectMemberRepository.findById(
-                        new com.example.smartmanager.projects.ProjectMemberId(project.getId(), uId)).isPresent();
-            }
-            
+            boolean hasProjectAccess = isWorkspaceAdmin
+                    || projectMemberRepository.findById(new com.example.smartmanager.projects.ProjectMemberId(project.getId(), uId)).isPresent();
             if (hasProjectAccess) {
-                List<ProjectFileEntity> projectFiles = 
-                        projectFileRepository.findByProjectIdOrderByUploadedAtDesc(project.getId());
-                for (ProjectFileEntity file : projectFiles) {
+                accessibleProjectsById.put(project.getId(), project);
+            }
+        }
+
+        if (!accessibleProjectsById.isEmpty()) {
+            List<ProjectFileEntity> allProjectFiles = projectFileRepository.findByProjectIdInOrderByUploadedAtDesc(accessibleProjectsById.keySet());
+            for (ProjectFileEntity file : allProjectFiles) {
+                ProjectEntity project = accessibleProjectsById.get(file.getProjectId());
+                if (project != null) {
                     documents.add(new AccessibleDocumentDto(
                             file.getId().toString(),
                             file.getName(),
-                            file.getUrl(),
+                            refreshUrl(file.getUrl()),
                             file.getSize(),
                             file.getType(),
                             file.getUploadedAt(),
@@ -388,21 +442,31 @@ public class WorkspaceService {
                             project.getId().toString()
                     ));
                 }
-                
-                List<TaskEntity> tasks = taskRepository.findByProjectId(project.getId());
-                for (TaskEntity task : tasks) {
-                    List<TaskFileEntity> taskFiles = 
-                            taskFileRepository.findByTaskIdOrderByUploadedAtDesc(task.getId());
-                    for (TaskFileEntity file : taskFiles) {
+            }
+
+            java.util.Map<UUID, TaskEntity> tasksById = new java.util.HashMap<>();
+            for (UUID pId : accessibleProjectsById.keySet()) {
+                for (TaskEntity task : taskRepository.findByProjectId(pId)) {
+                    tasksById.put(task.getId(), task);
+                }
+            }
+
+            if (!tasksById.isEmpty()) {
+                List<TaskFileEntity> allTaskFiles = taskFileRepository.findByTaskIdInOrderByUploadedAtDesc(tasksById.keySet());
+                for (TaskFileEntity file : allTaskFiles) {
+                    TaskEntity task = tasksById.get(file.getTaskId());
+                    if (task != null) {
+                        ProjectEntity project = accessibleProjectsById.get(task.getProjectId());
+                        String projName = project != null ? project.getName() : "";
                         documents.add(new AccessibleDocumentDto(
                                 file.getId().toString(),
                                 file.getName(),
-                                file.getUrl(),
+                                refreshUrl(file.getUrl()),
                                 file.getSize(),
                                 file.getType(),
                                 file.getUploadedAt(),
-                                "Công việc (" + task.getTitle() + ") trong dự án \"" + project.getName() + "\"",
-                                project.getId().toString()
+                                "Công việc (" + task.getTitle() + ") trong dự án \"" + projName + "\"",
+                                task.getProjectId() != null ? task.getProjectId().toString() : null
                         ));
                     }
                 }

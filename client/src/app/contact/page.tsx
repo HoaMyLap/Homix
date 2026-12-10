@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import Sidebar from '@/components/Sidebar';
 import PublicHeader from '@/components/PublicHeader';
 import { useLanguage } from '@/lib/i18n';

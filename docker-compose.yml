@@ -47,7 +47,7 @@ services:
   # OBJECT STORAGE SERVICE (MinIO)
   # ==========================================
   minio:
-    image: quay.io/minio/minio:latest
+    image: pgsty/minio:latest
     container_name: smart_minio
     restart: "no"
     command: server /data --console-address ":9001"

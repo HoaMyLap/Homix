@@ -58,11 +58,13 @@ public class AiService {
                 .map(TaskEntity::getId)
                 .collect(Collectors.toSet());
 
-        // Gom các log trong vòng 24 giờ qua thuộc dự án này
-        List<TaskLogEntity> logs = taskLogRepository.findAll().stream()
-                .filter(log -> projectTaskIds.contains(log.getTaskId()) && 
-                               log.getCreatedAt().isAfter(LocalDateTime.now().minusDays(1)))
-                .toList();
+        // Truy vấn trực tiếp trên Index các log trong vòng 24 giờ qua thuộc dự án này
+        List<TaskLogEntity> logs = projectTaskIds.isEmpty()
+                ? List.of()
+                : taskLogRepository.findByTaskIdInAndCreatedAtAfterOrderByCreatedAtDesc(
+                        projectTaskIds,
+                        LocalDateTime.now().minusDays(1)
+                );
 
         // Tạo chuỗi danh sách công việc hiện tại
         StringBuilder tasksBuilder = new StringBuilder();

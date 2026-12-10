@@ -6,22 +6,24 @@
 
 ## ✨ Tính Năng Trọng Tâm
 
-- **📋 Bảng Kanban Thời Gian Thực Không Độ Trễ:**
+- **📋 Bảng Kanban & Danh Sách (List View) Thời Gian Thực Không Độ Trễ:**
+  - Hỗ trợ chuyển đổi linh hoạt giữa **Bảng Kanban Kéo-Thả (Board View)** và **Bảng Danh Sách (List View)** với bộ lọc tức thì và sắp xếp đa chiều.
   - Thuật toán định vị số thực **Fractional Positioning** ($O(1)$ cập nhật vị trí kéo thả) kết hợp khóa lạc quan **`@Version` (Optimistic Locking)** và bộ lập lịch tự động chống suy biến số thực (`PositionReindexScheduler`).
   - Đồng bộ tức thời qua **WebSocket STOMP Singleton Multiplexing** (`/topic/projects/{id}`, `/topic/workspaces/{id}`, `/topic/notifications/{userId}`, `/topic/chat/...`).
-- **🤖 Động Cơ Trợ Lý AI & Hàng Đợi Bất Đồng Bộ (`AiWorker`):**
+- **🤖 Động Cơ Trợ Lý AI NVIDIA Nemotron 3 Ultra & Hàng Đợi Bất Đồng Bộ (`AiWorker`):**
+  - **Mô hình AI chuyên biệt:** Vận hành thống nhất trên mô hình **`nvidia/nemotron-3-ultra-550b-a55b:free`** qua cổng **OpenRouter** với bộ lọc hậu xử lý tự động bóc tách thẻ suy luận `<think>...</think>`.
   - **AI Auto-Subtasks Bất Đồng Bộ:** Đẩy tác vụ phân rã công việc vào hàng đợi Redis (`ai-subtasks-queue` qua `LPUSH`/`BRPOP`), phản hồi `HTTP 202 Accepted` dưới 50ms và tự động đẩy kết quả qua WebSocket STOMP.
-  - **Báo Cáo Giám Đốc PMO 5 Phân Hệ:** Tự động tổng hợp dữ liệu hoạt động 24h và kết xuất 5 mô hình biểu đồ (`doughnut`, `bar`, `radar`, `stackedBar`, `line`).
-  - **Tìm Kiếm Ngữ Nghĩa (Semantic Search) & Dual-Fallback AI Gateway:** Tự động chuyển đổi dự phòng giữa **Google Gemini 2.0 Flash** và **OpenRouter** (`DeepSeek R1`, `Qwen 2.5`).
+  - **Báo Cáo Giám Đốc PMO 5 Phân Hệ & Tìm Kiếm Ngữ Nghĩa (Semantic Search):** Tự động tổng hợp dữ liệu hoạt động 24h bằng truy vấn chỉ mục SQL tối ưu và kết xuất 5 mô hình biểu đồ (`doughnut`, `bar`, `radar`, `stackedBar`, `line`).
 - **🛡️ Bảo Mật Chiều Sâu (Defense-in-Depth) & Phân Quyền Hạt Mịn 16 Quyền:**
   - Xác thực **JWT + Google OAuth 2.0**, thu hồi token tức thì qua **Redis Blacklist**, và **Rate Limiting** (15 yêu cầu AI/phút/IP).
-  - Bảo mật kênh truyền WebSocket STOMP qua `AuthChannelInterceptor` (xác thực JWT khi `CONNECT` và kiểm tra quyền thành viên khi `SUBSCRIBE`).
+  - Bảo mật kênh truyền WebSocket STOMP qua `AuthChannelInterceptor` (xác thực JWT khi `CONNECT` và kiểm tra quyền thành viên RBAC khi `SUBSCRIBE` vào cả Project, Workspace và kênh Chat).
   - Ma trận phân quyền kết hợp **RBAC + ABAC** với 16 mã quyền hạn chi tiết (ghi đè quyền cá nhân, vai trò tùy chỉnh, vai trò hệ thống).
 - **📂 Quản Lý Tài Liệu Đa Tầng & Lưu Trữ Đám Mây MinIO S3:**
   - Cây thư mục đệ quy cấp Workspace và Project; phân tách quyền đọc công khai cho ảnh đại diện (`images/*`) và lưu trữ riêng tư cho tài liệu (`documents/*`) thông qua **Presigned URL (15 phút)**.
-- **💳 Thanh Toán Đa Cổng & Quản Trị Toàn Cục (System Admin Portal):**
+- **💳 Thanh Toán Đa Cổng, Kiểm Soát Hạn Ngạch (Quota) & Quản Trị Toàn Cục:**
   - Tích hợp cổng thanh toán **VNPay 2.1.0** (đối soát chữ ký số `HmacSHA512` & mã VietQR) và **PayPal Smart Buttons**.
-  - Cổng quản trị `/admin` thống kê KPI doanh thu, quản lý người dùng và nhập/xuất báo cáo **Microsoft Excel (`.xlsx`)** qua SheetJS.
+  - Kiểm soát hạn ngạch gói dịch vụ tự động (`FREE`: tối đa 3 Workspace sở hữu & 5 Dự án/Workspace; `PRO`/`ENTERPRISE`: không giới hạn) cùng bộ lập lịch **`SubscriptionExpirationScheduler`** tự động hạ cấp khi hết hạn VIP.
+  - Cổng quản trị `/admin` thống kê KPI doanh thu bằng truy vấn tổng hợp (SQL Aggregation), quản lý người dùng và nhập/xuất báo cáo **Microsoft Excel (`.xlsx`)** qua SheetJS.
 
 ---
 
@@ -38,7 +40,7 @@ graph TD
         SEC["Security Chain (JWT + Redis Blacklist + Rate Limiter + AuthChannelInterceptor)"]
         API["REST Controllers & WebSocket Message Broker"]
         SRV["Business Services (TaskService, AiService, SecurityService, PaymentService, MinioService)"]
-        WORKERS["Background Workers (AiWorker, EmailWorker, PositionReindexScheduler, DeadlineScheduler)"]
+        WORKERS["Background Workers (AiWorker, EmailWorker, PositionReindex, Deadline & Subscription Schedulers)"]
     end
 
     subgraph "Data & Infrastructure Tier"

@@ -77,6 +77,7 @@ export default function ChatWidget({
   targetId,
   targetName,
   workspaceId,
+  isViewer = false,
   positionClass = 'bottom-6 right-6',
   isOpen,
   onToggle,
@@ -509,6 +510,13 @@ export default function ChatWidget({
 
           {/* Footer Input */}
           <div className="p-4 bg-[#eae3f0] dark:bg-[#15121f] border-t border-[#e1dbe9] dark:border-[#221c2e] shrink-0">
+            {isViewer ? (
+              <div className="text-center text-xs text-muted py-1.5 font-semibold">
+                {language === 'vi'
+                  ? '🔒 Bạn đang ở chế độ Chỉ xem (Viewer) nên không thể gửi tin nhắn.'
+                  : '🔒 Read-only mode (Viewer): You cannot send messages.'}
+              </div>
+            ) : (
             <form onSubmit={handleSendMessage} className="flex gap-2 items-center relative">
               {/* Attach Dropdown Menu */}
               <div className="relative">
@@ -560,6 +568,7 @@ export default function ChatWidget({
                 <Send className="h-3.5 w-3.5" />
               </button>
             </form>
+            )}
           </div>
 
           {/* File Selector Modal */}

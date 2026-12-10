@@ -167,12 +167,11 @@ Hệ thống triển khai `SecurityService` cho phép kiểm soát quyền theo 
   \end{cases}$$
 - **Bộ lập lịch chống suy biến số thực (`PositionReindexScheduler`):** Để giải quyết triệt để bài toán Floating-point Underflow khi khoảng cách $\Delta < 10^{-4}$, một background job chạy định kỳ 10 phút tự động chuẩn hóa lại tọa độ về cấp số cộng ($1000.0, 2000.0, 3000.0\dots$) và phát sự kiện WebSocket `"REINDEX_POSITIONS"` tới `/topic/projects/{projectId}`.
 
-### 5.2. Động cơ Trợ lý AI, Hàng đợi Redis Bất đồng bộ (`AiWorker`) & Chiến lược Dự phòng Kép
+### 5.2. Động cơ Trợ lý AI NVIDIA Nemotron 3 Ultra & Hàng đợi Redis Bất đồng bộ (`AiWorker`)
 - **Hàng đợi Redis Bất đồng bộ cho AI Auto-Subtasks (`AiWorker.java` & `AiJob.java`):**
   - Khi người dùng gọi `POST /api/tasks/{id}/ai-subtasks`, `TaskController` đóng gói `AiJob` đẩy vào hàng đợi Redis `ai-subtasks-queue` (`LPUSH`) và trả về ngay lập tức `HTTP 202 Accepted` (< 50ms), giải phóng luồng HTTP.
   - Luồng nền `AiWorker` lắng nghe hàng đợi qua lệnh `BRPOP` (timeout 5s), thực thi gọi AI kèm cơ chế thử lại tối đa 3 lần (Exponential Backoff), lưu danh sách subtasks vào PostgreSQL và phát sóng gói tin WebSocket `"AI_SUBTASKS_COMPLETED"` tới `/topic/projects/{projectId}`.
-- **Tầng 1 (Primary):** Gọi trực tiếp Google Gemini 2.0 Flash REST API (`gemini-2.0-flash`, `gemini-1.5-flash`).
-- **Tầng 2 (Secondary Fallback):** Tự động chuyển hướng qua OpenRouter Gateway (`deepseek/deepseek-r1:free`, `qwen/qwen-2.5-coder-32b`, `llama-3.3-70b`) khi gặp sự cố cạn quota hoặc lỗi mạng.
+- **Cổng AI chuyên biệt (`OpenRouterServiceClient.java`):** Vận hành thống nhất trên mô hình **`nvidia/nemotron-3-ultra-550b-a55b:free`** qua OpenRouter Gateway kèm bộ lọc tự động loại bỏ chuỗi suy luận `<think>...</think>`.
 - **Kỹ nghệ Câu lệnh PMO (Executive 5-Section Report):**
   - AI đóng vai Giám đốc Quản trị Dự án Cấp cao (*Chief PMO*), ép cấu trúc đầu ra thành JSON Array gồm đúng 5 phân hệ báo cáo chuyên sâu và 5 mô hình biểu đồ định lượng (`doughnut`, `bar`, `radar`, `stackedBar`, `line`).
 
@@ -185,13 +184,13 @@ Hệ thống triển khai `SecurityService` cho phép kiểm soát quyền theo 
   1. `/topic/projects/{projectId}`: Đồng bộ thao tác Kanban (Tạo, Sửa, Xóa, Kéo thả, Reindex, AI Subtasks hoàn tất).
   2. `/topic/workspaces/{workspaceId}`: Đồng bộ thay đổi thành viên và quyền hạn.
   3. `/topic/notifications/{userId}`: Kênh thông báo cá nhân (phân công, phản hồi lời mời).
-  4. `/topic/chat/{targetType}/{targetId}`: Phòng chat nhóm thời gian thực.
+  4. `/topic/chat/{targetType}/{targetId}`: Phòng chat nhóm thời gian thực (bảo vệ bởi kiểm tra RBAC khi `SUBSCRIBE`).
 - **Web Audio API Chime Synthesis:** Component `ChatWidget` tự động phát âm thanh chuông đôi (Sine wave Oscillator tại tần số nốt E5 659.25Hz và A5 880.00Hz) trực tiếp bằng thuật toán âm thanh của trình duyệt.
 
-### 5.5. Cổng Thanh toán & Vòng đời Thuê bao VIP
+### 5.5. Cổng Thanh toán, Kiểm soát Hạn ngạch (Quota) & Vòng đời Thuê bao VIP
 - **VNPay 2.1.0:** Tạo URL thanh toán và xác thực đối soát chữ ký số **HMAC-SHA512** (`verifyVnPayHash`) tại callback IPN/Return URL trước khi kích hoạt đơn hàng. Tự động sinh mã VietQR chuẩn ngân hàng.
 - **PayPal Smart Buttons:** Tích hợp PayPal JavaScript SDK, tự động chuyển đổi tỷ giá VNĐ sang USD và xác nhận capture thanh toán có bảo vệ xác thực JWT.
-- **Vòng đời Thuê bao Tự động:** Khi callback hợp lệ, giao dịch được xác thực (Idempotent check), tài khoản người dùng được tự động nâng cấp lên `PRO` hoặc `ENTERPRISE`, cộng 30 ngày hoặc 365 ngày và kích hoạt `EmailService` xuất hóa đơn HTML gửi về hòm thư người dùng.
+- **Vòng đời Thuê bao Tự động & Kiểm soát Hạn ngạch:** Khi callback hợp lệ, giao dịch được xác thực (Idempotent check), tài khoản người dùng được tự động nâng cấp lên `PRO` hoặc `ENTERPRISE`, cộng 30 ngày hoặc 365 ngày và kích hoạt `EmailService` xuất hóa đơn HTML. Tài khoản `FREE` được kiểm soát hạn ngạch tối đa 3 Workspace sở hữu và 5 Dự án/Workspace; bộ lập lịch `SubscriptionExpirationScheduler` tự động hạ cấp các tài khoản hết hạn VIP về `FREE`.
 
 ---
 

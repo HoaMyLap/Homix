@@ -1,15 +1,21 @@
 package com.example.smartmanager.auth;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
 class JwtTokenProviderTests {
 
-    @Autowired
     private JwtTokenProvider tokenProvider;
+
+    @BeforeEach
+    void setUp() {
+        tokenProvider = new JwtTokenProvider();
+        ReflectionTestUtils.setField(tokenProvider, "jwtSecret", "homix_smart_manager_secret_key_for_unit_test_256bits_min");
+        ReflectionTestUtils.setField(tokenProvider, "jwtExpirationInMs", 86400000L);
+        tokenProvider.init();
+    }
 
     @Test
     void testTokenGenerationAndValidation() {

@@ -19,6 +19,7 @@ import {
 } from '@/components/kanban/types';
 import KanbanHeader from '@/components/kanban/KanbanHeader';
 import KanbanBoard from '@/components/kanban/KanbanBoard';
+import KanbanListView from '@/components/kanban/KanbanListView';
 import ProjectFilesManager from '@/components/kanban/ProjectFilesManager';
 import TaskDetailDrawer, { DrawerTabType } from '@/components/kanban/TaskDetailDrawer';
 import AiReportModal from '@/components/kanban/AiReportModal';
@@ -135,8 +136,8 @@ export default function ProjectKanbanPage() {
     keysToDelete.forEach((key) => localStorage.removeItem(key));
   }, []);
 
-  // Project Files tab state
-  const [projectTab, setProjectTab] = useState<'KANBAN' | 'FILES'>('KANBAN');
+  // Project Files / View tab state
+  const [projectTab, setProjectTab] = useState<'KANBAN' | 'LIST' | 'FILES'>('KANBAN');
   const [projectFiles, setProjectFiles] = useState<ProjectFile[]>([]);
   const [projectFolders, setProjectFolders] = useState<ProjectFolder[]>([]);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
@@ -1414,8 +1415,34 @@ export default function ProjectKanbanPage() {
     const targetIdx = columnTasks.findIndex((t) => t.id === targetCardId);
     if (targetIdx === -1) return;
 
-    const nextPosition = columnTasks[targetIdx].position;
-    const prevPosition = targetIdx > 0 ? columnTasks[targetIdx - 1].position : null;
+    const draggedIdx = columnTasks.findIndex((t) => t.id === taskId);
+    let prevPosition: number | null;
+    let nextPosition: number | null;
+
+    if (draggedIdx !== -1 && draggedIdx < targetIdx) {
+      // Kéo thẻ từ trên xuống dưới trong cùng cột -> chèn ngay sau targetCard
+      prevPosition = columnTasks[targetIdx].position;
+      nextPosition = targetIdx + 1 < columnTasks.length ? columnTasks[targetIdx + 1].position : null;
+    } else {
+      // Kéo từ dưới lên trên hoặc từ cột khác sang -> chèn ngay trước targetCard
+      nextPosition = columnTasks[targetIdx].position;
+      prevPosition = targetIdx > 0 ? columnTasks[targetIdx - 1].position : null;
+    }
+
+    const optimisticPos =
+      prevPosition === null && nextPosition === null
+        ? 1.0
+        : prevPosition === null
+        ? (nextPosition as number) - 1.0
+        : nextPosition === null
+        ? prevPosition + 1.0
+        : (prevPosition + nextPosition) / 2.0;
+
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId ? { ...t, status: targetStatus, position: optimisticPos } : t
+      )
+    );
 
     try {
       await api.tasks.move(taskId, {
@@ -1453,6 +1480,22 @@ export default function ProjectKanbanPage() {
       color: 'border-emerald-500/40 text-emerald-400',
     },
   ];
+
+  const handleQuickStatusChange = async (taskId: string, newStatus: string) => {
+    if (!canEditTask) return;
+    const columnTasks = getTasksByStatus(newStatus);
+    const prevPosition =
+      columnTasks.length > 0 ? columnTasks[columnTasks.length - 1].position : null;
+    try {
+      await api.tasks.move(taskId, {
+        newStatus,
+        prevPosition,
+        nextPosition: null,
+      });
+    } catch (err: unknown) {
+      showCustomAlert(err instanceof Error ? err.message : 'Không thể đổi trạng thái công việc.');
+    }
+  };
 
   return (
     <div className="flex h-screen w-full bg-background text-foreground relative font-sans overflow-hidden">
@@ -1513,6 +1556,22 @@ export default function ProjectKanbanPage() {
             onDeleteProjectFile={handleDeleteProjectFile}
             onCreateFolder={handleCreateFolder}
             onPreviewImage={setPreviewImage}
+          />
+        ) : projectTab === 'LIST' ? (
+          <KanbanListView
+            columns={columns}
+            tasks={tasks}
+            language={language}
+            canCreateTask={canCreateTask}
+            canEditTask={canEditTask}
+            getTasksByStatus={getTasksByStatus}
+            getMemberName={getMemberName}
+            onOpenCreateModal={(status) => {
+              setModalStatus(status);
+              setShowTaskModal(true);
+            }}
+            onSelectTask={setSelectedTask}
+            onQuickStatusChange={handleQuickStatusChange}
           />
         ) : (
           <KanbanBoard

@@ -26,8 +26,26 @@ public class ProjectService {
     private final ProjectDeletionRequestRepository projectDeletionRequestRepository;
     private final ProjectFolderRepository projectFolderRepository;
 
+    public static final int FREE_PLAN_MAX_PROJECTS_PER_WORKSPACE = 5;
+
     @Transactional
     public ProjectEntity createProject(ProjectEntity project, String userId) {
+        if (userId != null && project.getWorkspaceId() != null) {
+            userRepository.findById(UUID.fromString(userId)).ifPresent(creator -> {
+                String plan = creator.getSubscriptionPlan() != null ? creator.getSubscriptionPlan() : "FREE";
+                boolean isSystemAdmin = "ADMIN".equalsIgnoreCase(creator.getSystemRole());
+                if (!isSystemAdmin && "FREE".equalsIgnoreCase(plan)) {
+                    long currentProjects = projectRepository.countByWorkspaceId(project.getWorkspaceId());
+                    if (currentProjects >= FREE_PLAN_MAX_PROJECTS_PER_WORKSPACE) {
+                        throw new IllegalArgumentException(
+                                "Gói Miễn Phí (FREE) giới hạn tối đa " + FREE_PLAN_MAX_PROJECTS_PER_WORKSPACE +
+                                " Dự án trên mỗi Workspace. Vui lòng nâng cấp lên gói PRO hoặc ENTERPRISE để tạo không giới hạn."
+                        );
+                    }
+                }
+            });
+        }
+
         project.setCreatedAt(LocalDateTime.now());
         project.setUpdatedAt(LocalDateTime.now());
         ProjectEntity saved = projectRepository.save(project);
@@ -118,17 +136,33 @@ public class ProjectService {
 
     private final ProjectFileRepository projectFileRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.smartmanager.minio.MinioService minioService;
+
+    private String refreshUrl(String url) {
+        return minioService != null ? minioService.refreshPresignedUrlIfNeeded(url) : url;
+    }
+
     public List<ProjectFileEntity> getProjectFiles(String projectId) {
-        return projectFileRepository.findByProjectIdOrderByUploadedAtDesc(UUID.fromString(projectId));
+        List<ProjectFileEntity> files = projectFileRepository.findByProjectIdOrderByUploadedAtDesc(UUID.fromString(projectId));
+        for (ProjectFileEntity f : files) {
+            f.setUrl(refreshUrl(f.getUrl()));
+        }
+        return files;
     }
 
     public List<ProjectFileEntity> getProjectFilesFiltered(String projectId, String folderId) {
         UUID projId = UUID.fromString(projectId);
+        List<ProjectFileEntity> files;
         if (folderId == null || folderId.trim().isEmpty() || "null".equalsIgnoreCase(folderId)) {
-            return projectFileRepository.findByProjectIdAndFolderIdIsNullOrderByUploadedAtDesc(projId);
+            files = projectFileRepository.findByProjectIdAndFolderIdIsNullOrderByUploadedAtDesc(projId);
         } else {
-            return projectFileRepository.findByProjectIdAndFolderIdOrderByUploadedAtDesc(projId, UUID.fromString(folderId));
+            files = projectFileRepository.findByProjectIdAndFolderIdOrderByUploadedAtDesc(projId, UUID.fromString(folderId));
         }
+        for (ProjectFileEntity f : files) {
+            f.setUrl(refreshUrl(f.getUrl()));
+        }
+        return files;
     }
 
     public List<ProjectFolderEntity> getProjectFolders(String projectId, String parentId) {
@@ -153,6 +187,17 @@ public class ProjectService {
         }
         folder.setCreatedAt(LocalDateTime.now());
         return projectFolderRepository.save(folder);
+    }
+
+    @Transactional
+    public void deleteFolder(String projectId, String folderId) {
+        UUID fId = UUID.fromString(folderId);
+        ProjectFolderEntity folder = projectFolderRepository.findById(fId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thư mục"));
+        if (!folder.getProjectId().toString().equals(projectId)) {
+            throw new IllegalArgumentException("Thư mục không thuộc dự án này");
+        }
+        deleteFolderRecursive(fId);
     }
 
     @Transactional
@@ -184,6 +229,17 @@ public class ProjectService {
         }
         file.setUploadedAt(LocalDateTime.now());
         return projectFileRepository.save(file);
+    }
+
+    @Transactional
+    public void deleteProjectFile(String projectId, String fileId) {
+        UUID fId = UUID.fromString(fileId);
+        ProjectFileEntity file = projectFileRepository.findById(fId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tệp tin"));
+        if (!file.getProjectId().toString().equals(projectId)) {
+            throw new IllegalArgumentException("Tệp tin không thuộc dự án này");
+        }
+        projectFileRepository.deleteById(fId);
     }
 
     @Transactional

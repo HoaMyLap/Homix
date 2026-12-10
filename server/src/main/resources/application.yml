@@ -45,14 +45,16 @@ spring:
 minio:
   endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
   public-endpoint: ${MINIO_PUBLIC_ENDPOINT:http://localhost:9000}
+  rewrite-presigned-url: ${MINIO_REWRITE_PRESIGNED_URL:false}
   access-key: ${MINIO_ACCESS_KEY:minioadmin}
   secret-key: ${MINIO_SECRET_KEY:minioadminpassword}
   bucket-name: ${MINIO_BUCKET_NAME:smartmanager}
 
 app:
+  public-url: ${APP_PUBLIC_URL:http://localhost:3000}
   jwt:
-    secret: springboot_jwt_secret_dev_key_must_change_in_prod_long_key_32_bytes
-    expiration-ms: 86400000 # 24 hours
+    secret: ${JWT_SECRET:springboot_jwt_secret_dev_key_must_change_in_prod_long_key_32_bytes}
+    expiration-ms: ${JWT_EXPIRATION:86400000} # 24 hours
   ai:
     openrouter:
       api-key: ${OPENROUTER_API_KEY:}

@@ -11,87 +11,21 @@ import { createWorkspaceStompClient } from '@/lib/socket';
 import { Client } from '@stomp/stompjs';
 import * as XLSX from 'xlsx';
 import { 
-  ArrowLeft, ChevronRight, Plus, Folder, Users, Trash, PlusCircle, 
-  Pencil, Shield, X, CheckCircle2, Activity, Layers,
-  FileSpreadsheet, Upload, Download, Bell, AlertTriangle, FolderOpen, FileText, Image as ImageIcon
+  ArrowLeft, ChevronRight, Plus, Folder, FolderOpen, Users, Trash, PlusCircle, 
+  Pencil, Shield, Activity, Layers,
+  AlertTriangle
 } from 'lucide-react';
-
-interface Project {
-  id: string;
-  name: string;
-  description: string;
-  workspaceId: string;
-  status: string;
-  createdAt: string;
-}
-
-interface WorkspaceMember {
-  userId: string;
-  email: string;
-  fullname: string;
-  avatarUrl: string | null;
-  role: string;
-  roleId?: string | null;
-  customRoleName?: string | null;
-}
-
-interface CustomRole {
-  id: string;
-  workspaceId: string;
-  name: string;
-  description: string;
-  permissions: string[];
-}
-
-interface DocFolderItem {
-  id: string;
-  name: string;
-  type: string;
-  projectId?: string;
-}
-
-interface DocFileItem {
-  id: string;
-  name: string;
-  url: string;
-  size: number;
-  type: string;
-  source?: string;
-  uploaderId?: string;
-  uploadedAt?: string;
-  createdAt?: string;
-}
-
-interface DeletionRequestItem {
-  id: string;
-  projectId: string;
-  projectName: string;
-  requesterId?: string;
-  requesterName: string;
-  requesterEmail: string;
-  reason: string;
-  status: string;
-  createdAt: string;
-}
-
-const ALL_PERMISSIONS = [
-  { key: 'WORKSPACE_VIEW', label: 'Xem Workspace', desc: 'Quyền xem thông tin cơ bản của không gian làm việc.' },
-  { key: 'WORKSPACE_UPDATE', label: 'Cập nhật Workspace', desc: 'Chỉnh sửa thông tin, đổi tên, đổi ảnh đại diện không gian.' },
-  { key: 'WORKSPACE_DELETE', label: 'Xóa Workspace', desc: 'Quyền xóa hoàn toàn không gian làm việc này.' },
-  { key: 'WORKSPACE_MEMBER_INVITE', label: 'Mời thành viên', desc: 'Gửi lời mời tham gia không gian làm việc.' },
-  { key: 'WORKSPACE_MEMBER_REMOVE', label: 'Xóa thành viên', desc: 'Trục xuất thành viên khỏi không gian làm việc.' },
-  { key: 'WORKSPACE_ROLE_MANAGE', label: 'Quản lý vai trò', desc: 'Tạo, sửa, xóa các vai trò tùy chỉnh và phân quyền.' },
-  { key: 'PROJECT_CREATE', label: 'Tạo dự án con', desc: 'Tạo mới dự án trực thuộc không gian này.' },
-  { key: 'PROJECT_VIEW', label: 'Xem dự án con', desc: 'Xem danh sách và chi tiết các dự án.' },
-  { key: 'PROJECT_UPDATE', label: 'Cập nhật dự án', desc: 'Chỉnh sửa thông tin, cấu hình cài đặt của dự án.' },
-  { key: 'PROJECT_DELETE', label: 'Xóa dự án', desc: 'Xóa dự án khỏi không gian làm việc.' },
-  { key: 'TASK_CREATE', label: 'Tạo công việc', desc: 'Quyền tạo công việc mới trong các dự án.' },
-  { key: 'TASK_VIEW', label: 'Xem công việc', desc: 'Xem chi tiết công việc, bình luận và tiến độ.' },
-  { key: 'TASK_UPDATE', label: 'Cập nhật công việc', desc: 'Chỉnh sửa, gán người thực hiện, kéo thả trạng thái công việc.' },
-  { key: 'TASK_DELETE', label: 'Xóa công việc', desc: 'Xóa hoàn toàn công việc khỏi dự án.' },
-  { key: 'TASK_COMMENT_CREATE', label: 'Viết bình luận', desc: 'Thảo luận và gửi bình luận trong công việc.' },
-  { key: 'TASK_COMMENT_DELETE', label: 'Xóa bình luận', desc: 'Quyền xóa bình luận (của chính mình hoặc của người khác).' }
-];
+import {
+  Project,
+  WorkspaceMember,
+  CustomRole,
+  DocFolderItem,
+  DocFileItem,
+  DeletionRequestItem,
+  ALL_PERMISSIONS,
+} from '@/components/workspace/types';
+import WorkspaceModals from '@/components/workspace/WorkspaceModals';
+import WorkspaceDocumentExplorer from '@/components/workspace/WorkspaceDocumentExplorer';
 
 export default function WorkspaceDetailPage() {
   const router = useRouter();
@@ -1149,203 +1083,26 @@ export default function WorkspaceDetailPage() {
                 )}
               </>
             ) : (
-              // Kho tài liệu & Thư mục explorer
-              <div className="glass p-6 rounded-2xl border border-border space-y-6">
-                {/* Header / Breadcrumbs */}
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border-subtle/50 pb-4">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400 font-semibold">
-                    {docCurrentPath.map((item, idx) => (
-                      <React.Fragment key={item.id}>
-                        {idx > 0 && <span className="text-zinc-500">/</span>}
-                        <button
-                          type="button"
-                          onClick={() => handleNavigateBreadcrumb(idx)}
-                          className={`hover:text-primary border-0 bg-transparent cursor-pointer font-bold transition-all ${
-                            idx === docCurrentPath.length - 1 ? 'text-primary underline' : 'text-zinc-400'
-                          }`}
-                        >
-                          {item.name.replace('📁 ', '')}
-                        </button>
-                      </React.Fragment>
-                    ))}
-                  </div>
-
-                  {/* Actions (Only in Workspace files folder view) */}
-                  {(docCurrentPath[docCurrentPath.length - 1].type === 'system_workspace' ||
-                    docCurrentPath[docCurrentPath.length - 1].type === 'workspace_folder') && (
-                    <div className="flex items-center gap-2">
-                      <label className="ui-btn-secondary px-3 py-1.5 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer hover:bg-primary/5 active:scale-95 transition-all rounded-xl border border-border">
-                        <Upload className="h-3.5 w-3.5" />
-                        {isUploadingDoc ? 'Đang tải...' : 'Tải lên tệp'}
-                        <input
-                          type="file"
-                          className="hidden"
-                          onChange={handleUploadDocFile}
-                          disabled={isUploadingDoc}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowCreateDocFolderModal(true)}
-                        className="ui-btn-primary px-3 py-1.5 text-[11px] font-bold flex items-center gap-1 hover:scale-102 active:scale-95 transition-all border-0 rounded-xl cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Tạo thư mục
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {isLoadingDocs ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-zinc-500 text-xs gap-2">
-                    <div className="animate-spin rounded-full h-6 w-6 border-2 border-primary/20 border-t-primary" />
-                    Đang tải danh sách tài liệu...
-                  </div>
-                ) : docFolders.length === 0 && docFiles.length === 0 ? (
-                  <div className="text-center py-16 text-zinc-400 dark:text-zinc-500 text-sm">
-                    <FolderOpen className="h-10 w-10 opacity-30 mx-auto mb-3" />
-                    Thư mục này hiện tại trống.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                    {/* Render Folders */}
-                    {docFolders.map((folder) => (
-                      <div
-                        key={folder.id}
-                        onDoubleClick={() => handleOpenFolder(folder)}
-                        onClick={() => handleOpenFolder(folder)}
-                        className="glass border border-border/85 hover:border-primary/40 p-4 rounded-xl flex items-center justify-between group cursor-pointer hover:shadow-md transition-all active:scale-[0.99]"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <Folder className="h-8 w-8 text-amber-500 shrink-0 fill-amber-500/20" />
-                          <div className="min-w-0">
-                            <h4 className="text-xs font-bold text-heading truncate group-hover:text-primary transition-colors">
-                              {folder.name.replace('📁 ', '')}
-                            </h4>
-                            <p className="text-[10px] text-muted truncate mt-0.5">Thư mục</p>
-                          </div>
-                        </div>
-                        {folder.type === 'workspace_folder' && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteDocFolder(folder.id);
-                            }}
-                            className="p-1 rounded hover:bg-rose-500/10 text-muted hover:text-rose-500 transition-all opacity-0 group-hover:opacity-100 border-0 bg-transparent cursor-pointer"
-                          >
-                            <Trash className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-
-                    {/* Render Files */}
-                    {docFiles.map((file) => {
-                      const isImg = file.type && file.type.startsWith('image/');
-                      return (
-                        <div
-                          key={file.id}
-                          className="glass border border-border/85 hover:border-primary/40 p-4 rounded-xl flex flex-col justify-between group hover:shadow-md transition-all"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-3 min-w-0">
-                              {isImg ? (
-                                <ImageIcon className="h-8 w-8 text-indigo-400 shrink-0" />
-                              ) : (
-                                <FileText className="h-8 w-8 text-blue-400 shrink-0" />
-                              )}
-                              <div className="min-w-0">
-                                <h4 className="text-xs font-bold text-heading truncate" title={file.name}>
-                                  {file.name}
-                                </h4>
-                                <span className="text-[9px] text-zinc-500">
-                                  {(file.size / 1024).toFixed(1)} KB
-                                </span>
-                              </div>
-                            </div>
-                            
-                            <div className="flex items-center gap-1 shrink-0">
-                              <a
-                                href={file.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="p-1 rounded hover:bg-primary/10 text-muted hover:text-primary transition-all"
-                                title="Mở tệp/Tải xuống"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </a>
-                              {file.uploaderId && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDeleteDocFile(file.id);
-                                  }}
-                                  className="p-1 rounded hover:bg-rose-500/10 text-muted hover:text-rose-500 transition-all opacity-0 group-hover:opacity-100 border-0 bg-transparent cursor-pointer"
-                                >
-                                  <Trash className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="text-[9px] text-muted border-t border-border-subtle/80 mt-3 pt-2 flex items-center justify-between">
-                            <span>{new Date(file.uploadedAt || file.createdAt || '').toLocaleDateString('vi-VN')}</span>
-                            {file.source && <span className="text-zinc-500 italic max-w-[120px] truncate">{file.source}</span>}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Create Folder Modal */}
-                {showCreateDocFolderModal && (
-                  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="bg-[#f4f2f7] dark:bg-[#0e0c14] border border-[#e1dbe9] dark:border-[#221c2e] w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-heading">Tạo thư mục mới</h3>
-                        <button
-                          type="button"
-                          onClick={() => setShowCreateDocFolderModal(false)}
-                          className="p-1 rounded hover:bg-muted text-muted hover:text-foreground border-0 bg-transparent cursor-pointer"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                      <form onSubmit={handleCreateDocFolder} className="space-y-4">
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-muted">Tên thư mục</label>
-                          <input
-                            type="text"
-                            required
-                            value={newDocFolderName}
-                            onChange={(e) => setNewDocFolderName(e.target.value)}
-                            placeholder="Nhập tên thư mục..."
-                            className="ui-input w-full px-3.5 py-2 text-xs bg-white dark:bg-[#1a1626] border border-[#cbd3e3] dark:border-[#353043] rounded-xl focus:outline-none"
-                          />
-                        </div>
-                        <div className="flex justify-end gap-2 pt-2">
-                          <button
-                            type="button"
-                            onClick={() => setShowCreateDocFolderModal(false)}
-                            className="ui-btn-secondary px-4 py-2 text-xs font-bold rounded-xl border border-border cursor-pointer bg-transparent"
-                          >
-                            Hủy
-                          </button>
-                          <button
-                            type="submit"
-                            className="ui-btn-primary px-4 py-2 text-xs font-bold rounded-xl border-0 cursor-pointer text-white bg-primary"
-                          >
-                            Tạo thư mục
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  </div>
-                )}
-              </div>
+              <WorkspaceDocumentExplorer
+                docCurrentPath={docCurrentPath}
+                docFolders={docFolders}
+                docFiles={docFiles}
+                isLoadingDocs={isLoadingDocs}
+                isUploadingDoc={isUploadingDoc}
+                showCreateDocFolderModal={showCreateDocFolderModal}
+                newDocFolderName={newDocFolderName}
+                canUpload={currentUserMember?.role !== 'VIEWER'}
+                canDelete={isAdmin}
+                currentUserId={currentUserId}
+                setShowCreateDocFolderModal={setShowCreateDocFolderModal}
+                setNewDocFolderName={setNewDocFolderName}
+                handleNavigateBreadcrumb={handleNavigateBreadcrumb}
+                handleUploadDocFile={handleUploadDocFile}
+                handleOpenFolder={handleOpenFolder}
+                handleDeleteDocFolder={handleDeleteDocFolder}
+                handleDeleteDocFile={handleDeleteDocFile}
+                handleCreateDocFolder={handleCreateDocFolder}
+              />
             )}
           </div>
 
@@ -1505,868 +1262,93 @@ export default function WorkspaceDetailPage() {
           </div>
         </main>
 
-        {/* Create Project Modal */}
-        {showProjModal && (
-          <div className="ui-modal-overlay">
-            <div className="w-full max-w-md glass p-8 rounded-2xl relative">
-              <h3 className="text-xl font-bold mb-6 font-display text-heading">Tạo Dự án mới</h3>
+        <WorkspaceModals
+          t={t}
+          language={language}
+          projects={projects}
+          members={members}
+          showProjModal={showProjModal}
+          setShowProjModal={setShowProjModal}
+          projError={projError}
+          projLoading={projLoading}
+          newProjName={newProjName}
+          setNewProjName={setNewProjName}
+          newProjDesc={newProjDesc}
+          setNewProjDesc={setNewProjDesc}
+          handleCreateProject={handleCreateProject}
+          showDeletionRequestModal={showDeletionRequestModal}
+          setShowDeletionRequestModal={setShowDeletionRequestModal}
+          setDeletionRequestProjectId={setDeletionRequestProjectId}
+          deletionRequestReason={deletionRequestReason}
+          setDeletionRequestReason={setDeletionRequestReason}
+          deletionRequestLoading={deletionRequestLoading}
+          handleSubmitDeletionRequest={handleSubmitDeletionRequest}
+          showEditProjModal={showEditProjModal}
+          setShowEditProjModal={setShowEditProjModal}
+          editProjError={editProjError}
+          editProjLoading={editProjLoading}
+          editProjName={editProjName}
+          setEditProjName={setEditProjName}
+          editProjDesc={editProjDesc}
+          setEditProjDesc={setEditProjDesc}
+          editProjStatus={editProjStatus}
+          setEditProjStatus={setEditProjStatus}
+          handleUpdateProject={handleUpdateProject}
+          centerToast={centerToast}
+          setCenterToast={setCenterToast}
+          showInviteModal={showInviteModal}
+          setShowInviteModal={setShowInviteModal}
+          memberError={memberError}
+          memberLoading={memberLoading}
+          inviteMode={inviteMode}
+          setInviteMode={setInviteMode}
+          inviteTargetType={inviteTargetType}
+          setInviteTargetType={setInviteTargetType}
+          inviteProjectId={inviteProjectId}
+          setInviteProjectId={setInviteProjectId}
+          memberEmail={memberEmail}
+          setMemberEmail={setMemberEmail}
+          memberRole={memberRole}
+          setMemberRole={setMemberRole}
+          excelFileName={excelFileName}
+          excelEmails={excelEmails}
+          excelFileInputRef={excelFileInputRef}
+          downloadSampleEmailTemplate={downloadSampleEmailTemplate}
+          handleExcelUpload={handleExcelUpload}
+          handleClearExcelFile={handleClearExcelFile}
+          handleAddMember={handleAddMember}
+          dialogConfig={dialogConfig}
+          showRoleMgrModal={showRoleMgrModal}
+          setShowRoleMgrModal={setShowRoleMgrModal}
+          customRoles={customRoles}
+          selectedRole={selectedRole}
+          handleSelectRole={handleSelectRole}
+          handleDeleteRole={handleDeleteRole}
+          roleFormError={roleFormError}
+          roleFormName={roleFormName}
+          setRoleFormName={setRoleFormName}
+          roleFormDesc={roleFormDesc}
+          setRoleFormDesc={setRoleFormDesc}
+          roleFormPermissions={roleFormPermissions}
+          setRoleFormPermissions={setRoleFormPermissions}
+          roleFormLoading={roleFormLoading}
+          handleSaveRole={handleSaveRole}
+          showOverrideModal={showOverrideModal}
+          setShowOverrideModal={setShowOverrideModal}
+          overrideUser={overrideUser}
+          setOverrideUser={setOverrideUser}
+          overrideLoading={overrideLoading}
+          overridePermissions={overridePermissions}
+          setOverridePermissions={setOverridePermissions}
+          handleSaveOverrides={handleSaveOverrides}
+          showApprovalsModal={showApprovalsModal}
+          setShowApprovalsModal={setShowApprovalsModal}
+          pendingRequests={pendingRequests}
+          approvalsLoading={approvalsLoading}
+          handleRejectDeletion={handleRejectDeletion}
+          handleApproveDeletion={handleApproveDeletion}
+        />
 
-              {projError && <div className="ui-alert-error mb-4 text-sm">{projError}</div>}
-
-              <form onSubmit={handleCreateProject} className="space-y-4">
-                <div>
-                  <label className="ui-label tracking-wider">Tên Dự án</label>
-                  <input
-                    type="text"
-                    required
-                    value={newProjName}
-                    onChange={(e) => setNewProjName(e.target.value)}
-                    placeholder="Ví dụ: App Redesign, Marketing Q3..."
-                    className="ui-input px-4 py-2.5 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="ui-label tracking-wider">Mô tả chi tiết</label>
-                  <textarea
-                    value={newProjDesc}
-                    onChange={(e) => setNewProjDesc(e.target.value)}
-                    placeholder="Mô tả sơ qua mục tiêu và phạm vi của dự án này..."
-                    rows={3}
-                    className="ui-input px-4 py-2.5 text-sm resize-none"
-                  />
-                </div>
-
-                <div className="flex gap-3 justify-end mt-6">
-                  <button type="button" onClick={() => setShowProjModal(false)} className="ui-btn-secondary px-4 py-2 text-sm">
-                    Hủy
-                  </button>
-                  <button type="submit" disabled={projLoading} className="ui-btn-primary px-5 py-2 text-sm">
-                    {projLoading ? 'Đang tạo...' : 'Tạo'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* Deletion Request Modal */}
-        {showDeletionRequestModal && (
-          <div className="ui-modal-overlay">
-            <div className="w-full max-w-md glass p-8 rounded-2xl relative">
-              <h3 className="text-xl font-bold mb-4 font-display text-heading">Yêu Cầu Xóa Dự Án</h3>
-              <p className="text-xs text-muted mb-6">
-                Bạn đang gửi yêu cầu xóa dự án này lên Admin Workspace. Dự án sẽ chuyển sang trạng thái chờ duyệt và chỉ bị xóa khi được phê duyệt.
-              </p>
-
-              <form onSubmit={handleSubmitDeletionRequest} className="space-y-4">
-                <div>
-                  <label className="ui-label tracking-wider">Lý do yêu cầu xóa *</label>
-                  <textarea
-                    required
-                    value={deletionRequestReason}
-                    onChange={(e) => setDeletionRequestReason(e.target.value)}
-                    placeholder="Mô tả lý do bạn muốn xóa dự án này để Admin Workspace phê duyệt..."
-                    rows={4}
-                    className="ui-input px-4 py-2.5 text-sm resize-none"
-                  />
-                </div>
-
-                <div className="flex gap-3 justify-end mt-6">
-                  <button type="button" onClick={() => { setShowDeletionRequestModal(false); setDeletionRequestProjectId(null); }} className="ui-btn-secondary px-4 py-2 text-sm">
-                    Hủy
-                  </button>
-                  <button type="submit" disabled={deletionRequestLoading} className="ui-btn-primary px-5 py-2 text-sm bg-rose-600 hover:bg-rose-700 text-white border-transparent">
-                    {deletionRequestLoading ? 'Đang gửi...' : 'Gửi yêu cầu'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* Edit Project Modal */}
-        {showEditProjModal && (
-          <div className="ui-modal-overlay">
-            <div className="w-full max-w-md glass p-8 rounded-2xl relative">
-              <h3 className="text-xl font-bold mb-6 font-display text-heading">Chỉnh sửa Dự án</h3>
-
-              {editProjError && <div className="ui-alert-error mb-4 text-sm">{editProjError}</div>}
-
-              <form onSubmit={handleUpdateProject} className="space-y-4">
-                <div>
-                  <label className="ui-label tracking-wider">Tên Dự án</label>
-                  <input
-                    type="text"
-                    required
-                    value={editProjName}
-                    onChange={(e) => setEditProjName(e.target.value)}
-                    className="ui-input px-4 py-2.5 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="ui-label tracking-wider">Mô tả chi tiết</label>
-                  <textarea
-                    value={editProjDesc}
-                    onChange={(e) => setEditProjDesc(e.target.value)}
-                    rows={3}
-                    className="ui-input px-4 py-2.5 text-sm resize-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="ui-label tracking-wider">Trạng thái</label>
-                  <select
-                    value={editProjStatus}
-                    onChange={(e) => setEditProjStatus(e.target.value)}
-                    className="ui-select px-4 py-2.5 text-sm"
-                  >
-                    <option value="ACTIVE">ACTIVE (Đang hoạt động)</option>
-                    <option value="COMPLETED">COMPLETED (Hoàn thành)</option>
-                    <option value="ARCHIVED">ARCHIVED (Lưu trữ)</option>
-                  </select>
-                </div>
-
-                <div className="flex gap-3 justify-end mt-6">
-                  <button type="button" onClick={() => setShowEditProjModal(false)} className="ui-btn-secondary px-4 py-2 text-sm">
-                    Hủy
-                  </button>
-                  <button type="submit" disabled={editProjLoading} className="ui-btn-primary px-5 py-2 text-sm">
-                    {editProjLoading ? 'Đang lưu...' : 'Lưu lại'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-        {/* Center Screen Floating Toast Notification */}
-        {centerToast && (
-          <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[100] animate-bounce-in max-w-md w-full px-4 pointer-events-auto">
-            <div className="bg-card border-2 border-emerald-500/50 text-foreground p-5 rounded-2xl shadow-2xl flex items-start gap-4 backdrop-blur-md">
-              <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400 shrink-0">
-                <CheckCircle2 className="h-6 w-6" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h4 className="font-bold text-sm text-heading">{centerToast.title}</h4>
-                <p className="text-xs text-secondary mt-1 leading-relaxed">{centerToast.message}</p>
-              </div>
-              <button
-                onClick={() => setCenterToast(null)}
-                className="text-muted hover:text-foreground p-1 rounded-lg"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Spacious Invite Member Modal */}
-        {showInviteModal && (
-          <div className="ui-modal-overlay bg-black/80 backdrop-blur-md z-[60]">
-            <div className="w-full max-w-lg bg-card border border-border rounded-2xl relative shadow-2xl overflow-hidden text-foreground">
-              {/* Header */}
-              <div className="flex items-center justify-between p-6 border-b border-border bg-surface/50">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-xl bg-primary/10 border border-primary/20">
-                    <Users className="h-6 w-6 text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold font-display text-heading">
-                      {t('inviteMemberModalTitle')}
-                    </h3>
-                    <p className="text-xs text-secondary mt-0.5">
-                      {t('inviteMemberModalSubtitle')}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowInviteModal(false)}
-                  className="ui-btn-ghost p-2 rounded-xl text-secondary hover:text-foreground"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              {/* Form */}
-              <form onSubmit={handleAddMember} className="p-6 space-y-5">
-                {memberError && <div className="ui-alert-error text-xs">{memberError}</div>}
-
-                {/* Mode Selector: Single vs Excel Batch */}
-                <div className="flex rounded-xl bg-surface border border-border p-1">
-                  <button
-                    type="button"
-                    onClick={() => setInviteMode('SINGLE')}
-                    className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${
-                      inviteMode === 'SINGLE'
-                        ? 'bg-primary text-white shadow-sm'
-                        : 'text-secondary hover:text-foreground'
-                    }`}
-                  >
-                    {t('singleInviteTab')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInviteMode('EXCEL')}
-                    className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                      inviteMode === 'EXCEL'
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'text-secondary hover:text-foreground'
-                    }`}
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" /> {t('excelInviteTab')}
-                  </button>
-                </div>
-
-                {/* Target Type Selector */}
-                <div>
-                  <label className="ui-label text-xs font-semibold mb-1.5 block">{t('inviteJoinType')}</label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setInviteTargetType('WORKSPACE')}
-                      className={`py-3 px-4 rounded-xl border text-xs font-bold transition-all text-center ${
-                        inviteTargetType === 'WORKSPACE'
-                          ? 'bg-primary/20 border-primary text-primary shadow-sm'
-                          : 'bg-surface border-border text-secondary hover:text-foreground'
-                      }`}
-                    >
-                      {t('intoWorkspaceOption')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInviteTargetType('PROJECT')}
-                      className={`py-3 px-4 rounded-xl border text-xs font-bold transition-all text-center ${
-                        inviteTargetType === 'PROJECT'
-                          ? 'bg-primary/20 border-primary text-primary shadow-sm'
-                          : 'bg-surface border-border text-secondary hover:text-foreground'
-                      }`}
-                    >
-                      {t('intoProjectOption')}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Project Selector if targetType is PROJECT */}
-                {inviteTargetType === 'PROJECT' && (
-                  <div>
-                    <label className="ui-label text-xs font-semibold mb-1.5 block">{t('selectSpecificProject')}</label>
-                    <select
-                      required
-                      value={inviteProjectId}
-                      onChange={(e) => setInviteProjectId(e.target.value)}
-                      className="ui-input px-4 py-3 text-xs w-full rounded-xl"
-                    >
-                      <option value="">{t('selectProjectPlaceholder')}</option>
-                      {projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {inviteMode === 'SINGLE' ? (
-                  <div>
-                    <label className="ui-label text-xs font-semibold mb-1.5 block">{t('recipientEmailLabel')}</label>
-                    <input
-                      type="email"
-                      required={inviteMode === 'SINGLE'}
-                      value={memberEmail}
-                      onChange={(e) => setMemberEmail(e.target.value)}
-                      placeholder="partner@example.com"
-                      className="ui-input px-4 py-3 text-xs w-full rounded-xl"
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <label className="ui-label text-xs font-semibold block">{t('uploadExcelEmailLabel')}</label>
-                      <button
-                        type="button"
-                        onClick={downloadSampleEmailTemplate}
-                        className="text-[11px] font-bold text-emerald-400 hover:underline flex items-center gap-1"
-                      >
-                        <Download className="h-3.5 w-3.5" /> {language === 'vi' ? 'Tải file mẫu (.xlsx)' : 'Download sample (.xlsx)'}
-                      </button>
-                    </div>
-
-                    {!excelFileName ? (
-                      <div className="border-2 border-dashed border-border hover:border-emerald-500/50 bg-surface/50 p-5 rounded-2xl text-center transition-all">
-                        <FileSpreadsheet className="h-8 w-8 text-emerald-400 mx-auto mb-2" />
-                        <p className="text-xs font-bold text-heading">{t('selectExcelEmailPrompt')}</p>
-                        <p className="text-[10px] text-muted mt-1">{t('excelScanNotice')}</p>
-                        <input
-                          ref={excelFileInputRef}
-                          type="file"
-                          accept=".xlsx, .xls"
-                          onChange={handleExcelUpload}
-                          className="mt-3 text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-500/20 file:text-emerald-400 hover:file:bg-emerald-500/30 cursor-pointer"
-                        />
-                      </div>
-                    ) : (
-                      <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3 min-w-0 pr-2">
-                            <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 shrink-0">
-                              <FileSpreadsheet className="h-5 w-5" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-heading truncate">{excelFileName}</p>
-                              <p className="text-[11px] font-semibold text-emerald-400 mt-0.5">
-                                {t('foundValidEmails')} ({excelEmails.length})
-                              </p>
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={handleClearExcelFile}
-                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-400 transition-colors shrink-0 flex items-center gap-1 text-xs font-semibold"
-                            title="Xóa file"
-                          >
-                            <Trash className="h-3.5 w-3.5" /> {t('delete')}
-                          </button>
-                        </div>
-
-                        {excelEmails.length > 0 && (
-                          <div className="max-h-28 overflow-y-auto space-y-1 p-2 rounded-xl bg-background/50 border border-emerald-500/20 text-[11px]">
-                            <div className="flex flex-wrap gap-1">
-                              {excelEmails.map((email, idx) => (
-                                <span key={idx} className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 font-mono text-[10px]">
-                                  {email}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div>
-                  <label className="ui-label text-xs font-semibold mb-1.5 block">{t('permissionRoleLabel')}</label>
-                  <select
-                    value={memberRole}
-                    onChange={(e) => setMemberRole(e.target.value)}
-                    className="ui-input px-4 py-3 text-xs w-full rounded-xl"
-                  >
-                    <option value="MEMBER">{t('roleMemberOption')}</option>
-                    <option value="VIEWER">{t('roleViewerOption')}</option>
-                    <option value="ADMIN">{t('roleAdminOption')}</option>
-                  </select>
-                </div>
-
-                {/* Modal Actions */}
-                <div className="flex gap-3 justify-end pt-4 border-t border-border mt-6">
-                  <button
-                    type="button"
-                    onClick={() => setShowInviteModal(false)}
-                    className="ui-btn-secondary px-5 py-2.5 text-xs font-semibold"
-                  >
-                    {t('cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={memberLoading}
-                    className="ui-btn-primary px-6 py-2.5 text-xs font-bold flex items-center gap-2"
-                  >
-                    {memberLoading ? (
-                      <>
-                        <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white/20 border-t-white" />
-                        {t('sendingBtn')}
-                      </>
-                    ) : (
-                      t('sendInviteNowBtn')
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-      {/* Custom Alert/Confirm Modal Dialog */}
-      {dialogConfig && dialogConfig.show && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/40 dark:bg-black/75 backdrop-blur-md p-4 animate-fadeIn no-print">
-          <div className="bg-card/90 border border-border shadow-[0_20px_50px_rgba(0,0,0,0.15)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.7)] backdrop-blur-xl w-full max-w-lg rounded-3xl overflow-hidden p-7 space-y-6 animate-in fade-in zoom-in-95 duration-200 text-foreground">
-            {/* Header */}
-            <div className="flex items-center gap-4 border-b border-border/80 pb-4.5">
-              <div className="p-3 bg-primary/15 border border-primary/25 rounded-2xl text-primary shrink-0">
-                <Bell className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-extrabold text-zinc-100 tracking-wide font-display leading-snug">{dialogConfig.title}</h3>
-              </div>
-            </div>
-
-            {/* Message */}
-            <p className="text-sm font-medium text-zinc-200 leading-relaxed bg-surface/60 border border-border/80 p-5 rounded-2xl">
-              {dialogConfig.message}
-            </p>
-
-            {/* Footer Buttons */}
-            <div className="flex gap-3 justify-end pt-2">
-              {dialogConfig.type === 'confirm' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={dialogConfig.onCancel}
-                    className="px-5 py-2.5 rounded-xl border border-border hover:bg-hover text-zinc-300 text-xs font-bold transition-all"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={dialogConfig.onConfirm}
-                    className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover text-xs font-bold transition-all shadow-lg shadow-primary/25"
-                  >
-                    Xác nhận
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={dialogConfig.onConfirm}
-                  className="px-6 py-2.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover text-xs font-bold transition-all shadow-lg shadow-primary/25"
-                >
-                  OK
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Workspace Custom Roles Management Modal */}
-      {showRoleMgrModal && (
-        <div className="fixed inset-0 z-[250] flex items-center justify-center bg-black/40 dark:bg-black/75 backdrop-blur-md p-4 animate-fadeIn no-print">
-          <div className="bg-card/95 border border-border shadow-2xl backdrop-blur-xl w-full max-w-5xl rounded-3xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200 text-foreground">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between p-6 border-b border-border/80">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 border border-primary/20 rounded-xl text-primary shrink-0">
-                  <Layers className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-extrabold text-zinc-100 tracking-wide font-display">
-                    {language === 'vi' ? 'Quản lý Vai trò & Phân quyền' : 'Manage Roles & Permissions'}
-                  </h3>
-                  <p className="text-secondary text-xs mt-0.5">
-                    {language === 'vi' ? 'Thiết lập vai trò tùy chỉnh và phân quyền tương ứng cho các thành viên.' : 'Define custom roles and assign respective permissions to members.'}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setShowRoleMgrModal(false);
-                  handleSelectRole(null);
-                }}
-                className="text-zinc-400 hover:text-zinc-100 p-2 rounded-full hover:bg-hover transition-colors"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Modal Content - Two Panel Layout */}
-            <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden min-h-0">
-              {/* Left Panel: Roles List */}
-              <div className="w-full md:w-1/3 border-b md:border-b-0 md:border-r border-border/80 p-5 flex flex-col gap-4 overflow-y-auto">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                    {language === 'vi' ? 'Danh sách vai trò' : 'Roles List'}
-                  </span>
-                  <button
-                    onClick={() => handleSelectRole(null)}
-                    className="text-xs font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer bg-transparent border-0"
-                  >
-                    <Plus className="h-3 w-3" />
-                    {language === 'vi' ? 'Thêm mới' : 'Add New'}
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {/* System default roles shown as info cards */}
-                  <div className="p-3.5 rounded-2xl bg-surface/30 border border-border/50 text-xs opacity-75">
-                    <div className="font-extrabold text-zinc-300">ADMIN (System)</div>
-                    <div className="text-[10px] text-muted mt-1">Toàn quyền kiểm soát và quản lý Workspace.</div>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-surface/30 border border-border/50 text-xs opacity-75">
-                    <div className="font-extrabold text-zinc-300">MEMBER (System)</div>
-                    <div className="text-[10px] text-muted mt-1">Tạo/Xem/Cập nhật công việc và dự án được giao.</div>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-surface/30 border border-border/50 text-xs opacity-75">
-                    <div className="font-extrabold text-zinc-300">VIEWER (System)</div>
-                    <div className="text-[10px] text-muted mt-1">Chỉ xem thông tin và nội dung trong Workspace.</div>
-                  </div>
-
-                  {customRoles.map((r) => (
-                    <div
-                      key={r.id}
-                      onClick={() => handleSelectRole(r)}
-                      className={`p-3.5 rounded-2xl border text-xs cursor-pointer transition-all flex items-center justify-between ${
-                        selectedRole?.id === r.id
-                          ? 'bg-primary/10 border-primary text-primary font-bold shadow-sm'
-                          : 'bg-surface hover:bg-hover border-border text-zinc-200'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="font-extrabold truncate">{r.name}</div>
-                        <div className="text-[10px] text-muted truncate mt-0.5">{r.description || 'Không có mô tả.'}</div>
-                      </div>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteRole(r.id);
-                        }}
-                        className="text-zinc-400 hover:text-rose-400 p-1 hover:bg-rose-500/10 rounded transition-colors"
-                        title="Xóa vai trò"
-                      >
-                        <Trash className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Right Panel: Role Creation / Editing Form */}
-              <div className="w-full md:w-2/3 p-6 flex flex-col min-h-0 overflow-y-auto">
-                <h4 className="text-sm font-extrabold text-zinc-100 mb-4 tracking-wide font-display border-b border-border/50 pb-2">
-                  {selectedRole 
-                    ? (language === 'vi' ? `Chỉnh sửa vai trò: ${selectedRole.name}` : `Edit Role: ${selectedRole.name}`) 
-                    : (language === 'vi' ? 'Tạo vai trò tùy chỉnh mới' : 'Create New Custom Role')}
-                </h4>
-
-                {roleFormError && <div className="ui-alert-error mb-4 text-xs">{roleFormError}</div>}
-
-                <form onSubmit={handleSaveRole} className="space-y-5 flex-1 flex flex-col">
-                  <div className="space-y-4">
-                    <div>
-                      <label className="ui-label text-xs tracking-wider">Tên vai trò *</label>
-                      <input
-                        type="text"
-                        required
-                        value={roleFormName}
-                        onChange={(e) => setRoleFormName(e.target.value)}
-                        placeholder="Ví dụ: Tech Lead, QA Automation, Product Owner..."
-                        className="ui-input text-xs px-4 py-2.5"
-                      />
-                    </div>
-                    <div>
-                      <label className="ui-label text-xs tracking-wider">Mô tả vai trò</label>
-                      <textarea
-                        value={roleFormDesc}
-                        onChange={(e) => setRoleFormDesc(e.target.value)}
-                        placeholder="Mô tả trách nhiệm hoặc quyền hạn của vai trò này..."
-                        className="ui-input text-xs px-4 py-2.5 h-16 min-h-[64px]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex-1 flex flex-col min-h-[250px]">
-                    <label className="ui-label text-xs tracking-wider mb-2.5">Thiết lập danh sách quyền</label>
-                    <div className="border border-border/80 rounded-2xl overflow-hidden flex-1 max-h-[300px] overflow-y-auto p-4 space-y-3.5 bg-surface/40">
-                      {ALL_PERMISSIONS.map((perm) => {
-                        const isChecked = roleFormPermissions.includes(perm.key);
-                        return (
-                          <label
-                            key={perm.key}
-                            className="flex items-start gap-3 cursor-pointer hover:bg-hover p-2 rounded-xl transition-all"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => {
-                                setRoleFormPermissions((prev) =>
-                                  isChecked
-                                    ? prev.filter((p) => p !== perm.key)
-                                    : [...prev, perm.key]
-                                );
-                              }}
-                              className="mt-0.5 accent-primary h-4 w-4"
-                            />
-                            <div>
-                              <div className="text-xs font-bold text-zinc-200">{perm.label}</div>
-                              <div className="text-[10px] text-muted mt-0.5">{perm.desc}</div>
-                            </div>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-3 pt-4 border-t border-border/80">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectRole(null)}
-                      className="px-5 py-2.5 rounded-xl border border-border hover:bg-hover text-zinc-300 text-xs font-bold transition-all"
-                    >
-                      {language === 'vi' ? 'Hủy' : 'Cancel'}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={roleFormLoading}
-                      className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover text-xs font-bold transition-all shadow-lg shadow-primary/25"
-                    >
-                      {roleFormLoading ? (
-                        <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white/20 border-t-white" />
-                      ) : (
-                        language === 'vi' ? 'Lưu vai trò' : 'Save Role'
-                      )}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Member Custom Permissions Override Modal */}
-      {showOverrideModal && overrideUser && (
-        <div className="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 dark:bg-black/75 backdrop-blur-md p-4 animate-fadeIn no-print">
-          <div className="bg-card/95 border border-border shadow-2xl backdrop-blur-xl w-full max-w-2xl rounded-3xl overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95 duration-200 text-foreground">
-            {/* Header */}
-            <div className="flex items-center justify-between p-6 border-b border-border/80">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 border border-primary/20 rounded-xl text-primary shrink-0">
-                  <Shield className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-extrabold text-zinc-100 tracking-wide font-display">
-                    {language === 'vi' ? `Quyền chi tiết: ${overrideUser.fullname}` : `Detailed Permissions: ${overrideUser.fullname}`}
-                  </h3>
-                  <p className="text-secondary text-xs mt-0.5">
-                    {language === 'vi' ? `Thiết lập quyền tùy chỉnh (Đè/Bổ sung) cho riêng thành viên ${overrideUser.email}.` : `Set custom Allow/Deny overrides specifically for member ${overrideUser.email}.`}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  setShowOverrideModal(false);
-                  setOverrideUser(null);
-                }}
-                className="text-zinc-400 hover:text-zinc-100 p-2 rounded-full hover:bg-hover transition-colors"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Permissions list */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4 min-h-0">
-              {overrideLoading ? (
-                <div className="flex h-48 w-full items-center justify-center">
-                  <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-primary"></div>
-                </div>
-              ) : (
-                <div className="space-y-3.5">
-                  {overridePermissions.map((perm) => {
-                    const pDef = ALL_PERMISSIONS.find(ap => ap.key === perm.permission);
-                    return (
-                      <div
-                        key={perm.permission}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-2xl border border-border/60 bg-surface/40 hover:bg-surface/60 transition-all text-xs gap-4"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="font-extrabold text-zinc-200">{pDef?.label || perm.permission}</div>
-                          <div className="text-[10px] text-muted mt-0.5">{pDef?.desc || ''}</div>
-                        </div>
-
-                        {/* Override Tri-State Switch */}
-                        <div className="flex items-center gap-1.5 bg-surface-elevated border border-border p-1 rounded-xl shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOverridePermissions(prev =>
-                                prev.map(p =>
-                                  p.permission === perm.permission
-                                    ? { ...p, inherited: true }
-                                    : p
-                                )
-                              );
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase transition-all ${
-                              perm.inherited
-                                ? 'bg-primary/15 text-primary border border-primary/25 font-bold'
-                                : 'text-muted hover:text-foreground'
-                            }`}
-                          >
-                            {language === 'vi' ? 'Kế thừa' : 'Inherit'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOverridePermissions(prev =>
-                                prev.map(p =>
-                                  p.permission === perm.permission
-                                    ? { ...p, inherited: false, allowed: true }
-                                    : p
-                                )
-                              );
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase transition-all ${
-                              !perm.inherited && perm.allowed
-                                ? 'bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 border border-emerald-500/20 font-bold'
-                                : 'text-muted hover:text-foreground'
-                            }`}
-                          >
-                            {language === 'vi' ? 'Cho phép' : 'Allow'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOverridePermissions(prev =>
-                                prev.map(p =>
-                                  p.permission === perm.permission
-                                    ? { ...p, inherited: false, allowed: false }
-                                    : p
-                                )
-                              );
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase transition-all ${
-                              !perm.inherited && !perm.allowed
-                                ? 'bg-rose-500/20 text-rose-500 dark:text-rose-400 border border-rose-500/20 font-bold'
-                                : 'text-muted hover:text-foreground'
-                            }`}
-                          >
-                            {language === 'vi' ? 'Từ chối' : 'Deny'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Actions */}
-            <div className="p-6 border-t border-border/80 flex justify-end gap-3 bg-surface/20">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowOverrideModal(false);
-                  setOverrideUser(null);
-                }}
-                className="px-5 py-2.5 rounded-xl border border-border hover:bg-hover text-zinc-300 text-xs font-bold transition-all"
-              >
-                {language === 'vi' ? 'Đóng' : 'Close'}
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveOverrides}
-                disabled={overrideLoading}
-                className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary-hover text-xs font-bold transition-all shadow-lg shadow-primary/25"
-              >
-                {overrideLoading ? (
-                  <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white/20 border-t-white" />
-                ) : (
-                  language === 'vi' ? 'Lưu thay đổi' : 'Save Changes'
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Workspace Deletion Approvals Modal */}
-      {showApprovalsModal && (
-        <div className="fixed inset-0 z-[260] flex items-center justify-center bg-black/40 dark:bg-black/75 backdrop-blur-md p-4 animate-fadeIn no-print">
-          <div className="bg-card/95 border border-border shadow-2xl backdrop-blur-xl w-full max-w-xl rounded-3xl overflow-hidden flex flex-col max-h-[80vh] animate-in fade-in zoom-in-95 duration-200 text-foreground">
-            {/* Header */}
-            <div className="flex items-center justify-between p-6 border-b border-border/80">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-2xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                  <AlertTriangle className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-zinc-100 tracking-wide font-display">
-                    Danh Sách Yêu Cầu Xóa Dự Án
-                  </h3>
-                  <p className="text-[11px] text-muted mt-0.5">
-                    Phê duyệt hoặc từ chối các yêu cầu xóa dự án từ các Admin Dự án.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowApprovalsModal(false)}
-                className="text-zinc-400 hover:text-zinc-100 p-2 rounded-full hover:bg-hover transition-colors border-0 bg-transparent cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* List */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-thin">
-              {pendingRequests.length === 0 ? (
-                <div className="text-center py-12 text-sm text-muted">
-                  Không có yêu cầu phê duyệt nào đang chờ xử lý.
-                </div>
-              ) : (
-                pendingRequests.map((req) => {
-                  const projName = projects.find(p => p.id === req.projectId)?.name || 'Dự án';
-                  const reqName = members.find(m => m.userId === req.requesterId)?.fullname || 'Admin Dự án';
-                  return (
-                    <div key={req.id} className="p-5 rounded-2xl bg-surface/50 border border-border flex flex-col gap-3.5 relative overflow-hidden">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h4 className="text-xs font-black uppercase tracking-wider text-rose-400">
-                            Yêu cầu xóa: {projName}
-                          </h4>
-                          <span className="text-[10px] text-muted mt-0.5 block">
-                            Người gửi: <strong className="text-zinc-200">{reqName}</strong> • {new Date(req.createdAt).toLocaleString('vi-VN')}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="bg-surface/80 border border-border-subtle p-3 rounded-xl">
-                        <span className="text-[10px] uppercase font-bold text-muted block mb-1">Lý do xóa:</span>
-                        <p className="text-xs text-body leading-relaxed whitespace-pre-wrap">
-                          {req.reason || 'Không cung cấp lý do.'}
-                        </p>
-                      </div>
-
-                      <div className="flex justify-end gap-2.5 pt-1">
-                        <button
-                          type="button"
-                          disabled={approvalsLoading}
-                          onClick={() => handleRejectDeletion(req.id)}
-                          className="px-4 py-2 rounded-xl text-xs font-bold border border-border hover:bg-hover text-zinc-300 transition-all cursor-pointer"
-                        >
-                          Từ chối
-                        </button>
-                        <button
-                          type="button"
-                          disabled={approvalsLoading}
-                          onClick={() => handleApproveDeletion(req.id)}
-                          className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-all shadow-md shadow-rose-950/30 flex items-center gap-1 border-0 cursor-pointer"
-                        >
-                          Phê duyệt xóa
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="p-6 border-t border-border/80 flex justify-end bg-surface/20">
-              <button
-                type="button"
-                onClick={() => setShowApprovalsModal(false)}
-                className="px-5 py-2.5 rounded-xl border border-border hover:bg-hover text-zinc-300 text-xs font-bold transition-all border-0 bg-transparent cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      
       {workspaceId && workspaceName && (
         <ChatWidget
           targetType="WORKSPACE"

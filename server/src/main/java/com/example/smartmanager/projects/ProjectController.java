@@ -108,7 +108,7 @@ public class ProjectController {
     @PreAuthorize("@securityService.hasProjectRole(#projectId, 'ADMIN')")
     public ResponseEntity<?> deleteProjectFile(@PathVariable("projectId") String projectId, @PathVariable("fileId") String fileId) {
         try {
-            projectService.deleteProjectFile(fileId);
+            projectService.deleteProjectFile(projectId, fileId);
             return ResponseEntity.ok(Map.of("message", "Xóa tệp tin thành công"));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -149,7 +149,7 @@ public class ProjectController {
             @PathVariable("projectId") String projectId,
             @PathVariable("folderId") String folderId) {
         try {
-            projectService.deleteFolder(folderId);
+            projectService.deleteFolder(projectId, folderId);
             return ResponseEntity.ok(Map.of("message", "Xóa thư mục thành công"));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

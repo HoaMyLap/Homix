@@ -19,6 +19,9 @@ public class WorkspaceRoleController {
     private final WorkspaceRolePermissionRepository rolePermissionRepository;
     private final WorkspaceMemberPermissionRepository memberPermissionRepository;
     private final WorkspaceMemberRepository workspaceMemberRepository;
+    private final WorkspaceRepository workspaceRepository;
+    private final com.example.smartmanager.projects.ProjectRepository projectRepository;
+    private final com.example.smartmanager.projects.ProjectMemberRepository projectMemberRepository;
 
     @Data
     @NoArgsConstructor
@@ -111,6 +114,9 @@ public class WorkspaceRoleController {
         UUID rId = UUID.fromString(roleId);
         WorkspaceRoleEntity role = roleRepository.findById(rId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy vai trò"));
+        if (!role.getWorkspaceId().toString().equals(workspaceId)) {
+            throw new IllegalArgumentException("Vai trò không thuộc Workspace này");
+        }
 
         if (req.getName() == null || req.getName().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Tên vai trò không được để trống"));
@@ -141,6 +147,11 @@ public class WorkspaceRoleController {
             @PathVariable("workspaceId") String workspaceId,
             @PathVariable("roleId") String roleId) {
         UUID rId = UUID.fromString(roleId);
+        WorkspaceRoleEntity role = roleRepository.findById(rId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy vai trò"));
+        if (!role.getWorkspaceId().toString().equals(workspaceId)) {
+            throw new IllegalArgumentException("Vai trò không thuộc Workspace này");
+        }
         
         // Remove mappings in workspace_members
         List<WorkspaceMemberEntity> members = workspaceMemberRepository.findByIdWorkspaceId(UUID.fromString(workspaceId));
@@ -209,6 +220,16 @@ public class WorkspaceRoleController {
         UUID wsId = UUID.fromString(workspaceId);
         UUID uId = UUID.fromString(userId);
 
+        WorkspaceEntity ws = workspaceRepository.findById(wsId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy không gian làm việc"));
+        if (ws.getOwnerId() != null && ws.getOwnerId().equals(uId)) {
+            boolean isDemoted = (req.getRole() != null && !"ADMIN".equalsIgnoreCase(req.getRole().trim()))
+                    || (req.getRoleId() != null && !req.getRoleId().isBlank());
+            if (isDemoted) {
+                throw new IllegalArgumentException("Không thể hạ quyền của Chủ sở hữu (Owner) không gian làm việc");
+            }
+        }
+
         WorkspaceMemberEntity member = workspaceMemberRepository.findById(new WorkspaceMemberId(wsId, uId))
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thành viên trong Workspace"));
 
@@ -217,12 +238,32 @@ public class WorkspaceRoleController {
         }
         
         if (req.getRoleId() != null && !req.getRoleId().isBlank()) {
-            member.setRoleId(UUID.fromString(req.getRoleId().trim()));
+            UUID customRoleId = UUID.fromString(req.getRoleId().trim());
+            WorkspaceRoleEntity customRole = roleRepository.findById(customRoleId)
+                    .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy vai trò tùy chỉnh"));
+            if (!customRole.getWorkspaceId().equals(wsId)) {
+                throw new IllegalArgumentException("Vai trò tùy chỉnh không thuộc Workspace này");
+            }
+            member.setRoleId(customRoleId);
         } else {
             member.setRoleId(null);
         }
 
         workspaceMemberRepository.save(member);
+
+        // Đồng bộ vai trò cơ sở xuống các dự án thuộc Workspace
+        if (req.getRole() != null && !req.getRole().isBlank()) {
+            String newBaseRole = req.getRole().trim();
+            List<com.example.smartmanager.projects.ProjectEntity> projects = projectRepository.findByWorkspaceId(wsId);
+            for (com.example.smartmanager.projects.ProjectEntity p : projects) {
+                projectMemberRepository.findById(new com.example.smartmanager.projects.ProjectMemberId(p.getId(), uId))
+                        .ifPresent(pm -> {
+                            pm.setRole(newBaseRole);
+                            projectMemberRepository.save(pm);
+                        });
+            }
+        }
+
         return ResponseEntity.ok(Map.of("message", "Cập nhật vai trò thành công"));
     }
 }

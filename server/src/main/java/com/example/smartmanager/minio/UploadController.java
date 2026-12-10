@@ -58,11 +58,16 @@ public class UploadController {
     @GetMapping("/presigned")
     public ResponseEntity<?> getPresignedUrl(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @RequestParam("objectName") String objectName) {
+            @RequestParam(value = "objectName", required = false) String objectName,
+            @RequestParam(value = "url", required = false) String url) {
         if (userPrincipal == null) {
             return ResponseEntity.status(401).body(Map.of("error", "Vui lòng đăng nhập để tải tài liệu."));
         }
-        String signedUrl = minioService.generatePresignedDownloadUrl(objectName, 15);
+        String target = (objectName != null && !objectName.isBlank()) ? objectName : url;
+        if (target == null || target.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Thiếu tham số objectName hoặc url."));
+        }
+        String signedUrl = minioService.refreshPresignedUrlIfNeeded(target);
         return ResponseEntity.ok(Map.of("url", signedUrl));
     }
 }

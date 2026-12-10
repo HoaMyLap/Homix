@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
 import {
   ArrowLeft,
   ChevronRight,
@@ -11,6 +10,7 @@ import {
   FileText,
   FolderArchive,
   CheckSquare,
+  List,
   Plus,
   Filter,
   UserCheck,
@@ -27,8 +27,8 @@ interface KanbanHeaderProps {
   workspaceName?: string;
   members: Member[];
   canCreateTask?: boolean;
-  projectTab: 'KANBAN' | 'FILES';
-  setProjectTab: (tab: 'KANBAN' | 'FILES') => void;
+  projectTab: 'KANBAN' | 'LIST' | 'FILES';
+  setProjectTab: (tab: 'KANBAN' | 'LIST' | 'FILES') => void;
   projectFilesCount: number;
   aiSearchQuery: string;
   setAiSearchQuery: (val: string) => void;
@@ -165,15 +165,17 @@ export default function KanbanHeader({
           </button>
 
           {/* Excel Batch Import */}
-          <button
-            type="button"
-            onClick={onOpenExcelModal}
-            className="flex items-center gap-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-3 py-2 rounded-xl text-xs font-bold text-emerald-600 dark:text-emerald-400 transition-all active:scale-[0.98] cursor-pointer"
-            title="Nhập hàng loạt công việc từ file Excel (.xlsx)"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t('addBatchExcel')}</span>
-          </button>
+          {canCreateTask && (
+            <button
+              type="button"
+              onClick={onOpenExcelModal}
+              className="flex items-center gap-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-3 py-2 rounded-xl text-xs font-bold text-emerald-600 dark:text-emerald-400 transition-all active:scale-[0.98] cursor-pointer"
+              title="Nhập hàng loạt công việc từ file Excel (.xlsx)"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t('addBatchExcel')}</span>
+            </button>
+          )}
 
           {/* Subtle Leave Project Button */}
           <button
@@ -207,6 +209,19 @@ export default function KanbanHeader({
 
           <button
             type="button"
+            onClick={() => setProjectTab('LIST')}
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              projectTab === 'LIST'
+                ? 'bg-primary text-white shadow-sm'
+                : 'text-secondary hover:text-foreground'
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            <span>{language === 'vi' ? 'Danh sách' : 'List View'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setProjectTab('FILES')}
             className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
               projectTab === 'FILES'
@@ -219,8 +234,8 @@ export default function KanbanHeader({
           </button>
         </div>
 
-        {/* Right: Quick Filter Bar & AI Smart Search (When on Kanban Tab) */}
-        {projectTab === 'KANBAN' && (
+        {/* Right: Quick Filter Bar & AI Smart Search (When on Kanban or List Tab) */}
+        {(projectTab === 'KANBAN' || projectTab === 'LIST') && (
           <div className="flex flex-wrap items-center gap-2 flex-1 lg:justify-end">
             {/* Instant Keyword Filter */}
             {setQuickFilterText && (

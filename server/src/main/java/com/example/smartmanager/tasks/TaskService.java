@@ -397,8 +397,19 @@ public class TaskService {
 
     private final TaskFileRepository taskFileRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.smartmanager.minio.MinioService minioService;
+
+    private String refreshUrl(String url) {
+        return minioService != null ? minioService.refreshPresignedUrlIfNeeded(url) : url;
+    }
+
     public List<TaskFileEntity> getTaskFiles(String taskId) {
-        return taskFileRepository.findByTaskIdOrderByUploadedAtDesc(UUID.fromString(taskId));
+        List<TaskFileEntity> files = taskFileRepository.findByTaskIdOrderByUploadedAtDesc(UUID.fromString(taskId));
+        for (TaskFileEntity f : files) {
+            f.setUrl(refreshUrl(f.getUrl()));
+        }
+        return files;
     }
 
     @Transactional
@@ -409,6 +420,17 @@ public class TaskService {
         }
         file.setUploadedAt(LocalDateTime.now());
         return taskFileRepository.save(file);
+    }
+
+    @Transactional
+    public void deleteTaskFile(String taskId, String fileId) {
+        UUID fId = UUID.fromString(fileId);
+        TaskFileEntity file = taskFileRepository.findById(fId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tệp tin"));
+        if (!file.getTaskId().toString().equals(taskId)) {
+            throw new IllegalArgumentException("Tệp tin không thuộc công việc này");
+        }
+        taskFileRepository.deleteById(fId);
     }
 
     @Transactional

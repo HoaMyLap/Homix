@@ -64,6 +64,8 @@ function CheckoutContent() {
     : (billing === 'annual' ? 159000 : 199000);
 
   const finalPrice = Math.max(0, Math.round(basePrice * (1 - discount)));
+  const baseUsdPrice = planType === 'ENTERPRISE' ? 19.99 : 7.99;
+  const finalUsdPrice = Math.max(0.01, Math.round(baseUsdPrice * (1 - discount) * 100) / 100);
 
   const handleCreateOrder = useCallback(async () => {
     setIsCreatingOrder(true);
@@ -89,7 +91,13 @@ function CheckoutContent() {
         setIsProcessing(true);
         try {
           if (vnpResponseCode === '00') {
-            const completed = await api.payments.confirmPayment({ transactionId: vnpTxnRef });
+            const vnpPayload: Record<string, string> = { transactionId: vnpTxnRef };
+            searchParams.forEach((value, key) => {
+              if (key.startsWith('vnp_')) {
+                vnpPayload[key] = value;
+              }
+            });
+            const completed = await api.payments.confirmPayment(vnpPayload);
             setActiveOrder(completed);
             setPaymentSuccess(true);
             setPaymentError(null);
@@ -110,7 +118,7 @@ function CheckoutContent() {
     };
 
     handleGatewayReturn();
-  }, [vnpResponseCode, vnpTxnRef, language]);
+  }, [vnpResponseCode, vnpTxnRef, language, searchParams]);
 
   // Auto Create Order on paymentMethod or Voucher change
   useEffect(() => {
@@ -157,7 +165,7 @@ function CheckoutContent() {
             label: 'paypal'
           },
           createOrder: (_data: unknown, actions: PayPalActions) => {
-            const usdVal = planType === 'ENTERPRISE' ? '19.99' : '7.99';
+            const usdVal = finalUsdPrice.toFixed(2);
             return actions.order.create({
               purchase_units: [{
                 amount: {
@@ -208,7 +216,7 @@ function CheckoutContent() {
     } else {
       setTimeout(renderPayPalButtons, 300);
     }
-  }, [paymentMethod, activeOrder, planType, billing]);
+  }, [paymentMethod, activeOrder, planType, billing, finalUsdPrice]);
 
   // Auto Polling Transaction Verification (Tự động check giao dịch mỗi 3s)
   useEffect(() => {
@@ -394,7 +402,7 @@ function CheckoutContent() {
                     </div>
                     <div className="flex justify-between py-1 border-b border-border-subtle">
                       <span>{language === 'vi' ? 'Số tiền thanh toán:' : 'Payment Amount:'}</span>
-                      <strong className="text-primary font-mono text-sm">{finalPrice.toLocaleString('vi-VN')} VNĐ ({planType === 'ENTERPRISE' ? '$19.99 USD' : '$7.99 USD'})</strong>
+                      <strong className="text-primary font-mono text-sm">{finalPrice.toLocaleString('vi-VN')} VNĐ (${finalUsdPrice.toFixed(2)} USD)</strong>
                     </div>
                     <div className="flex justify-between py-1">
                       <span>{language === 'vi' ? 'Nội dung chuyển khoản:' : 'Transfer Memo:'}</span>
@@ -492,6 +500,42 @@ function CheckoutContent() {
                         />
                       </div>
                     </div>
+                  </div>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      disabled={isProcessing || !activeOrder}
+                      onClick={async () => {
+                        if (!cardNumber.trim() || !cardName.trim() || !cardExpiry.trim() || !cardCvc.trim()) {
+                          setPaymentError(
+                            language === 'vi'
+                              ? 'Vui lòng nhập đầy đủ số thẻ, tên chủ thẻ, ngày hết hạn và mã CVC/CVV.'
+                              : 'Please fill in all card details.'
+                          );
+                          return;
+                        }
+                        if (!activeOrder) return;
+                        setIsProcessing(true);
+                        setPaymentError(null);
+                        try {
+                          const completed = await api.payments.confirmPayment({ orderId: activeOrder.id });
+                          setActiveOrder(completed);
+                          setPaymentSuccess(true);
+                        } catch (err: unknown) {
+                          setPaymentError(
+                            err instanceof Error ? err.message : 'Xác thực thanh toán thẻ thất bại.'
+                          );
+                        } finally {
+                          setIsProcessing(false);
+                        }
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/20 border-0 cursor-pointer"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      {language === 'vi'
+                        ? `Thanh toán ${finalPrice.toLocaleString('vi-VN')} VNĐ bằng Thẻ Quốc Tế`
+                        : `Pay ${finalPrice.toLocaleString('vi-VN')} VND with Credit Card`}
+                    </button>
                   </div>
                 </div>
               )}

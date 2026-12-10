@@ -29,8 +29,14 @@ public class MinioService {
     @Value("${minio.bucket-name:smartmanager}")
     private String bucketName;
 
+    @Value("${minio.endpoint:http://localhost:9000}")
+    private String endpoint;
+
     @Value("${minio.public-endpoint:http://localhost:9000}")
     private String publicEndpoint;
+
+    @Value("${minio.rewrite-presigned-url:false}")
+    private boolean rewritePresignedUrl;
 
     private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of(
             "image/jpeg", "image/png", "image/webp", "image/gif"
@@ -102,7 +108,7 @@ public class MinioService {
      */
     public String generatePresignedDownloadUrl(String objectName, int expiryMinutes) {
         try {
-            return minioClient.getPresignedObjectUrl(
+            String url = minioClient.getPresignedObjectUrl(
                     GetPresignedObjectUrlArgs.builder()
                             .method(Method.GET)
                             .bucket(bucketName)
@@ -110,10 +116,43 @@ public class MinioService {
                             .expiry(expiryMinutes, TimeUnit.MINUTES)
                             .build()
             );
+            if (rewritePresignedUrl && endpoint != null && publicEndpoint != null && url.startsWith(endpoint)) {
+                String normalizedPublic = publicEndpoint.endsWith("/")
+                        ? publicEndpoint.substring(0, publicEndpoint.length() - 1)
+                        : publicEndpoint;
+                String normalizedEndpoint = endpoint.endsWith("/")
+                        ? endpoint.substring(0, endpoint.length() - 1)
+                        : endpoint;
+                url = normalizedPublic + url.substring(normalizedEndpoint.length());
+            }
+            return url;
         } catch (Exception e) {
             log.error("Lỗi tạo Presigned URL cho {}: {}", objectName, e.getMessage());
             return publicEndpoint + "/" + bucketName + "/" + objectName;
         }
+    }
+
+    /**
+     * Tự động trích xuất objectName từ URL đã lưu (hoặc key) và cấp mới Presigned URL nếu thuộc thư mục private documents/
+     */
+    public String refreshPresignedUrlIfNeeded(String storedUrlOrObjectName) {
+        if (storedUrlOrObjectName == null || storedUrlOrObjectName.isBlank()) {
+            return storedUrlOrObjectName;
+        }
+        String raw = storedUrlOrObjectName.trim();
+        int qIdx = raw.indexOf('?');
+        String withoutQuery = qIdx >= 0 ? raw.substring(0, qIdx) : raw;
+
+        int docIdx = withoutQuery.indexOf("documents/");
+        if (docIdx >= 0) {
+            String objectKey = withoutQuery.substring(docIdx);
+            try {
+                objectKey = java.net.URLDecoder.decode(objectKey, java.nio.charset.StandardCharsets.UTF_8);
+            } catch (Exception ignored) {
+            }
+            return generatePresignedDownloadUrl(objectKey, 60);
+        }
+        return storedUrlOrObjectName;
     }
 
     private String upload(MultipartFile file, String folder, boolean usePresigned) {

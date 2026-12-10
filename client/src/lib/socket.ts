@@ -135,5 +135,5 @@ export function createChatStompClient(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onMessageReceived: (message: any) => void
 ): StompClientHandle & Client {
-  return stompManager.subscribe(`/topic/chat/${targetType}/${targetId}`, onMessageReceived) as unknown as StompClientHandle & Client;
+  return stompManager.subscribe(`/topic/chat/${targetType.toUpperCase()}/${targetId}`, onMessageReceived) as unknown as StompClientHandle & Client;
 }

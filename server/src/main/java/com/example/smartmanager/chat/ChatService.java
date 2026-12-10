@@ -44,6 +44,16 @@ public class ChatService {
     @Transactional(readOnly = true)
     public List<ChatMessageDto> getMessageHistory(String targetType, UUID targetId) {
         List<ChatMessageEntity> messages = chatMessageRepository.findByTargetTypeAndTargetIdOrderByCreatedAtAsc(targetType, targetId);
+        if (messages.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        java.util.Set<UUID> senderIds = messages.stream()
+                .map(ChatMessageEntity::getSenderId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        java.util.Map<UUID, UserEntity> usersById = userRepository.findAllById(senderIds).stream()
+                .collect(Collectors.toMap(UserEntity::getId, u -> u));
+
         return messages.stream().map(msg -> {
             ChatMessageDto dto = new ChatMessageDto();
             dto.setId(msg.getId());
@@ -53,10 +63,11 @@ public class ChatService {
             dto.setContent(msg.getContent());
             dto.setCreatedAt(msg.getCreatedAt());
 
-            userRepository.findById(msg.getSenderId()).ifPresent(user -> {
+            UserEntity user = usersById.get(msg.getSenderId());
+            if (user != null) {
                 dto.setSenderName(user.getFullname());
                 dto.setSenderAvatarUrl(user.getAvatarUrl());
-            });
+            }
             return dto;
         }).collect(Collectors.toList());
     }

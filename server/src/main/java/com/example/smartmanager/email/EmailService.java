@@ -19,6 +19,9 @@ public class EmailService {
     @Value("${spring.mail.username:homixspace@gmail.com}")
     private String fromEmail;
 
+    @Value("${app.public-url:http://localhost:3000}")
+    private String appPublicUrl;
+
     @Async
     public void sendPaymentSuccessEmail(String toEmail, String fullname, String planType, String amount, String transactionId) {
         log.info("📧 [Email Service] Sending Payment Invoice Email to: {} | Plan: {} | TxID: {}", toEmail, planType, transactionId);
@@ -44,11 +47,11 @@ public class EmailService {
                         <p style="margin: 5px 0;"><strong>Tổng số tiền:</strong> <span style="font-weight: bold; color: #16a34a;">%s</span></p>
                     </div>
                     <div style="text-align: center; margin: 25px 0;">
-                        <a href="http://localhost:3000/profile" style="background-color: #6366f1; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; display: inline-block;">Xem Hồ Sơ VIP Ngay</a>
+                        <a href="%s/profile" style="background-color: #6366f1; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; display: inline-block;">Xem Hồ Sơ VIP Ngay</a>
                     </div>
                     <p style="font-size: 11px; color: #94a3b8; text-align: center; margin-top: 30px;">Email tự động gửi từ Homix Platform. Vui lòng không trả lời trực tiếp email này.</p>
                 </div>
-                """, fullname, planType, transactionId, planType, amount);
+                """, fullname, planType, transactionId, planType, amount, appPublicUrl);
 
             helper.setText(htmlContent, true);
             mailSender.send(message);
@@ -75,11 +78,11 @@ public class EmailService {
                     <p>Gói dịch vụ <strong>%s PLAN</strong> của bạn sẽ hết hạn sau <strong>%d ngày nữa</strong>.</p>
                     <p>Để không làm gián đoạn các tính năng quản lý công việc AI và không gian làm việc nhóm, bạn vui lòng gia hạn gói dịch vụ sớm.</p>
                     <div style="text-align: center; margin: 25px 0;">
-                        <a href="http://localhost:3000/pricing" style="background-color: #ea580c; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; display: inline-block;">Gia Hạn Gói VIP Ngay</a>
+                        <a href="%s/pricing" style="background-color: #ea580c; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 10px; font-weight: bold; display: inline-block;">Gia Hạn Gói VIP Ngay</a>
                     </div>
                     <p style="font-size: 11px; color: #9a3412; text-align: center;">Homix v2.0 Platform Customer Support.</p>
                 </div>
-                """, fullname, planType, daysRemaining);
+                """, fullname, planType, daysRemaining, appPublicUrl);
 
             helper.setText(htmlContent, true);
             mailSender.send(message);

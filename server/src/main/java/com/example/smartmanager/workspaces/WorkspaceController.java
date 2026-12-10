@@ -122,7 +122,7 @@ public class WorkspaceController {
             @PathVariable("id") String workspaceId,
             @PathVariable("folderId") String folderId) {
         try {
-            workspaceService.deleteWorkspaceFolder(folderId);
+            workspaceService.deleteWorkspaceFolder(workspaceId, folderId);
             return ResponseEntity.ok(Map.of("message", "Xóa thư mục thành công"));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -157,7 +157,7 @@ public class WorkspaceController {
             @PathVariable("id") String workspaceId,
             @PathVariable("fileId") String fileId) {
         try {
-            workspaceService.deleteWorkspaceFile(fileId);
+            workspaceService.deleteWorkspaceFile(workspaceId, fileId);
             return ResponseEntity.ok(Map.of("message", "Xóa tệp tin thành công"));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

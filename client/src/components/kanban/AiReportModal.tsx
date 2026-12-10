@@ -213,7 +213,7 @@ export default function AiReportModal({
                       BÁO CÁO NGHIỆM THU DỰ ÁN
                     </h1>
                     <p className="text-xs text-zinc-400 mt-1">
-                      Chủ nhiệm: Ngô Hòa My • Ngày lập: {new Date().toLocaleDateString('vi-VN')} • Hệ thống Homix v2.0
+                      Chủ nhiệm: {members.find((m) => m.role === 'ADMIN')?.fullname || (typeof window !== 'undefined' ? localStorage.getItem('fullname') : null) || 'Ban Quản lý Dự án'} • Ngày lập: {new Date().toLocaleDateString('vi-VN')} • Hệ thống Homix v2.0
                     </p>
                   </div>
 
@@ -935,12 +935,18 @@ const renderCleanMarkdown = (text: string) => {
     }
   };
 
+  const stripNonBoldMarkdown = (str: string) =>
+    str
+      .replace(/[#`~_]/g, '')
+      .replace(/(?<!\*)\*(?!\*)/g, '')
+      .trim();
+
   lines.forEach((line, idx) => {
     const trimmed = line.trim();
 
     if (trimmed.startsWith('# ')) {
       flushList(idx);
-      const cleanText = parseBoldText(trimmed.substring(2).replace(/[#*`~_]/g, '').trim());
+      const cleanText = parseBoldText(stripNonBoldMarkdown(trimmed.substring(2)));
       elements.push(
         <h1 key={idx} className="text-xl font-bold text-white mt-6 mb-3">
           {cleanText}
@@ -948,7 +954,7 @@ const renderCleanMarkdown = (text: string) => {
       );
     } else if (trimmed.startsWith('## ')) {
       flushList(idx);
-      const cleanText = parseBoldText(trimmed.substring(3).replace(/[#*`~_]/g, '').trim());
+      const cleanText = parseBoldText(stripNonBoldMarkdown(trimmed.substring(3)));
       elements.push(
         <h2 key={idx} className="text-base font-bold text-violet-400 mt-5 mb-3">
           {cleanText}
@@ -956,14 +962,14 @@ const renderCleanMarkdown = (text: string) => {
       );
     } else if (trimmed.startsWith('### ')) {
       flushList(idx);
-      const cleanText = parseBoldText(trimmed.substring(4).replace(/[#*`~_]/g, '').trim());
+      const cleanText = parseBoldText(stripNonBoldMarkdown(trimmed.substring(4)));
       elements.push(
         <h3 key={idx} className="text-sm font-bold text-zinc-200 mt-4 mb-2">
           {cleanText}
         </h3>
       );
     } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-      const cleanText = parseBoldText(trimmed.substring(2).replace(/[-*`~_]/g, '').trim());
+      const cleanText = parseBoldText(stripNonBoldMarkdown(trimmed.substring(2)));
       listItems.push(
         <li key={`li-${idx}`} className="text-sm leading-relaxed">
           {cleanText}
@@ -974,7 +980,7 @@ const renderCleanMarkdown = (text: string) => {
       if (trimmed.startsWith('===') || trimmed.startsWith('---')) {
         elements.push(<hr key={idx} className="border-zinc-800 my-4" />);
       } else {
-        const cleanText = parseBoldText(trimmed.replace(/[#*`~_]/g, '').trim());
+        const cleanText = parseBoldText(stripNonBoldMarkdown(trimmed));
         elements.push(
           <p key={idx} className="text-sm text-zinc-300 mb-3 leading-relaxed">
             {cleanText}

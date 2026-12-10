@@ -32,20 +32,20 @@ export default function PricingPage() {
     {
       q: language === 'vi' ? 'Các hình thức thanh toán được hỗ trợ là gì?' : 'What payment methods are supported?',
       a: language === 'vi' 
-        ? 'Homix v2.0 hỗ trợ chuyển khoản ngân hàng qua VietQR, Ví MoMo, ZaloPay và Thẻ quốc tế Visa/Mastercard.' 
-        : 'Homix v2.0 supports bank transfers via VietQR, MoMo e-wallet, ZaloPay, and Visa/Mastercard.'
+        ? 'Homix v2.0 hỗ trợ chuyển khoản ngân hàng tự động qua VietQR, cổng thanh toán nội địa VNPay (ATM/QR) và cổng thanh toán quốc tế PayPal / Visa / Mastercard.' 
+        : 'Homix v2.0 supports instant bank transfers via VietQR, domestic VNPay gateway, and international PayPal / Visa / Mastercard.'
     },
     {
       q: language === 'vi' ? 'Tính năng AI Assistant hoạt động như thế nào?' : 'How does the AI Assistant work?',
       a: language === 'vi' 
-        ? 'Trợ lý AI tích hợp mô hình Google Gemini 2.0 Flash giúp phân tích báo cáo tiến độ, tự động tách nhỏ công việc (Subtasks) và tìm kiếm ngữ nghĩa thông minh.' 
-        : 'The AI Assistant integrates Google Gemini 2.0 Flash to generate progress reports, breakdown subtasks, and perform semantic search.'
+        ? 'Trợ lý AI tích hợp mô hình NVIDIA Nemotron 3 Ultra (550B) qua OpenRouter giúp phân tích báo cáo tiến độ 5 phần, tự động tách nhỏ công việc (Subtasks) và tìm kiếm ngữ nghĩa thông minh.' 
+        : 'The AI Assistant integrates NVIDIA Nemotron 3 Ultra (550B) via OpenRouter to generate 5-part progress reports, breakdown subtasks, and perform semantic search.'
     },
     {
       q: language === 'vi' ? 'Dữ liệu của tôi có được bảo mật không?' : 'Is my data secure?',
       a: language === 'vi' 
-        ? 'Tất cả dữ liệu được mã hóa SSL/TLS 256-bit, lưu trữ an toàn trên hạ tầng Docker & Cloudinary với bản sao lưu định kỳ hàng ngày.' 
-        : 'All data is encrypted via 256-bit SSL/TLS and securely backed up daily on Docker & Cloudinary infrastructure.'
+        ? 'Tất cả dữ liệu được bảo vệ bằng xác thực JWT + RBAC đa tầng, lưu trữ an toàn trên hạ tầng Docker & MinIO S3 Object Storage độc lập.' 
+        : 'All data is protected via multi-tier JWT + RBAC security and stored safely on isolated Docker & MinIO S3 Object Storage infrastructure.'
     }
   ];
 
@@ -124,23 +124,23 @@ export default function PricingPage() {
             <ul className="mt-6 space-y-3 text-xs text-secondary">
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Tối đa 3 Workspace & 5 Dự án' : 'Up to 3 Workspaces & 5 Projects'}</span>
+                <span>{language === 'vi' ? 'Tối đa 3 Workspace & 5 Dự án / Workspace' : 'Up to 3 Workspaces & 5 Projects / Workspace'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Bảng Kanban quản lý công việc' : 'Real-time Kanban task management'}</span>
+                <span>{language === 'vi' ? 'Bảng Kanban & Danh sách thời gian thực' : 'Real-time Kanban & List views'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? '50 MB Lưu trữ tài liệu đính kèm' : '50 MB Document storage'}</span>
+                <span>{language === 'vi' ? 'Lưu trữ tài liệu MinIO S3 tiêu chuẩn' : 'Standard MinIO S3 Document storage'}</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Check className="h-4 w-4 text-emerald-400 shrink-0" />
+                <span>{language === 'vi' ? 'Trải nghiệm Trợ lý AI Nemotron 3 Ultra' : 'NVIDIA Nemotron 3 Ultra AI Assistant'}</span>
               </li>
               <li className="flex items-center gap-2.5 opacity-50">
                 <Check className="h-4 w-4 text-muted shrink-0" />
-                <span className="line-through">{language === 'vi' ? 'Báo cáo AI & Tìm kiếm ngữ nghĩa' : 'AI Report & Semantic Search'}</span>
-              </li>
-              <li className="flex items-center gap-2.5 opacity-50">
-                <Check className="h-4 w-4 text-muted shrink-0" />
-                <span className="line-through">{language === 'vi' ? 'Nhập / Xuất Excel hàng loạt' : 'Batch Excel Import / Export'}</span>
+                <span className="line-through">{language === 'vi' ? 'Mở khóa giới hạn Workspace & Dự án' : 'Unlimited Workspaces & Projects'}</span>
               </li>
             </ul>
           </div>
@@ -192,7 +192,7 @@ export default function PricingPage() {
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? '10 GB Lưu trữ đám mây Cloudinary' : '10 GB Cloudinary Storage'}</span>
+                <span>{language === 'vi' ? '10 GB Lưu trữ đám mây MinIO S3' : '10 GB MinIO S3 Object Storage'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
@@ -237,15 +237,15 @@ export default function PricingPage() {
               </li>
               <li className="flex items-center gap-2.5 font-semibold text-heading">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Server AI riêng biệt (Dedicated Gemini Node)' : 'Dedicated AI Node (Dedicated Gemini)'}</span>
+                <span>{language === 'vi' ? 'Luồng xử lý AI ưu tiên (NVIDIA Nemotron 3 Ultra)' : 'Priority AI Worker Queue (NVIDIA Nemotron 3 Ultra)'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Dung lượng lưu trữ 100 GB' : '100 GB Cloud Storage'}</span>
+                <span>{language === 'vi' ? 'Dung lượng lưu trữ MinIO S3 100 GB' : '100 GB MinIO S3 Storage'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Tích hợp Đăng nhập SSO / SAML' : 'SSO / SAML Single Sign-On'}</span>
+                <span>{language === 'vi' ? 'Phân quyền RBAC Ma trận Tùy chỉnh' : 'Custom RBAC Permission Matrix'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />

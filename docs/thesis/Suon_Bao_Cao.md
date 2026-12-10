@@ -72,10 +72,10 @@ Xây dựng thành công nền tảng phần mềm SaaS (Software as a Service) 
 
 ### Mục tiêu cụ thể:
 * **Kiến trúc phần mềm chuẩn mực:** Xây dựng hệ thống Backend phân tầng trên nền tảng **Java 21 LTS** và **Spring Boot 3.4.1**, đảm bảo khả năng xử lý đồng thời cao.
-* **Đồng bộ hóa thời gian thực:** Ứng dụng giao thức **WebSocket STOMP** cho bảng Kanban, phòng chat và luồng thông báo.
-* **Tích hợp Trí tuệ Nhân tạo:** Xây dựng cổng AI kép (Dual-Fallback AI Gateway) kết nối **Google Gemini 2.0 Flash** và **OpenRouter**, tự động tạo báo cáo PMO 5 phần kèm 5 mô hình biểu đồ số liệu và phân rã Subtasks tự động.
+* **Đồng bộ hóa thời gian thực:** Ứng dụng giao thức **WebSocket STOMP** cho bảng Kanban, chế độ Danh sách (List View), phòng chat và luồng thông báo.
+* **Tích hợp Trí tuệ Nhân tạo:** Xây dựng cổng kết nối AI chuyên biệt sử dụng mô hình **NVIDIA Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b:free`)** qua **OpenRouter** kèm cơ chế tự động bóc tách thẻ suy luận `<think>...</think>`, tự động tạo báo cáo PMO 5 phần kèm 5 mô hình biểu đồ số liệu và phân rã Subtasks tự động.
 * **Thuật toán tối ưu hóa:** Áp dụng thuật toán **Fractional Positioning** cho bài toán kéo thả Kanban $O(1)$ cập nhật và cơ chế **Presence Detection** trên Redis để chống spam thông báo.
-* **Thương mại hóa dịch vụ:** Tích hợp cổng thanh toán quốc gia **VNPay** (mã hóa HMAC-SHA512) và cổng thanh toán quốc tế **PayPal Smart Buttons**.
+* **Thương mại hóa & Kiểm soát Hạn ngạch (Quota):** Tích hợp cổng thanh toán quốc gia **VNPay** (mã hóa HMAC-SHA512), **PayPal Smart Buttons**, kiểm soát hạn ngạch gói `FREE` (tối đa 3 Workspace, 5 Dự án/Workspace) và bộ lập lịch `SubscriptionExpirationScheduler` tự động hạ cấp khi hết hạn VIP.
 
 ### Phạm vi đề tài:
 * Đối tượng phục vụ: Doanh nghiệp phần mềm, nhóm khởi nghiệp, các đội nhóm kỹ thuật và cá nhân quản lý dự án.
@@ -158,12 +158,12 @@ STOMP định nghĩa mô hình Publish-Subscribe (Pub/Sub) thông qua Message Br
 * `/topic/chat/{targetType}/{targetId}`: Phòng chat nhóm thời gian thực.
 
 ## 2.4. Trí tuệ Nhân tạo Tạo sinh (Generative AI) và Kỹ nghệ Câu lệnh (Prompt Engineering)
-Mô hình Ngôn ngữ Lớn (LLM) như **Google Gemini 2.0 Flash** sở hữu năng lực hiểu ngữ cảnh sâu và suy luận logic. Tuy nhiên, trong môi trường phần mềm doanh nghiệp, LLM cần phải trả về dữ liệu có cấu trúc chính xác tuyệt đối. 
+Mô hình Ngôn ngữ Lớn (LLM) **NVIDIA Nemotron 3 Ultra (`nvidia/nemotron-3-ultra-550b-a55b:free`)** được kết nối qua cổng **OpenRouter** sở hữu năng lực hiểu ngữ cảnh sâu và suy luận logic bậc cao (Reasoning Model). Tuy nhiên, trong môi trường phần mềm doanh nghiệp, LLM cần phải trả về dữ liệu có cấu trúc chính xác tuyệt đối. 
 
 Hệ thống áp dụng kỹ thuật **Strict Structured Output Prompting**:
 * **System Persona:** Định vị LLM là *Chief PMO & Senior Agile Technical Auditor*.
 * **JSON Schema Enforcement:** Ép buộc định dạng trả về là một JSON Array hợp lệ chứa đúng 5 phần báo cáo và 5 trường dữ liệu biểu đồ (`doughnut`, `bar`, `radar`, `stackedBar`, `line`).
-* **Robust Fallback Parsing:** Tầng trích xuất phía Java trang bị bộ lọc Regex tự động loại bỏ các khối Markdown (` ```json `) và xử lý lỗi cú pháp.
+* **Reasoning Tag Stripping & Robust Fallback Parsing:** Tầng trích xuất phía Java (`OpenRouterServiceClient` & `AiService`) trang bị bộ lọc Regex tự động loại bỏ chuỗi suy luận `<think>...</think>`, loại bỏ các khối Markdown (` ```json `) và xử lý lỗi cú pháp.
 
 ## 2.5. Hệ sinh thái Công nghệ Lựa chọn
 Bảng tổng hợp công nghệ được sử dụng thực tế trong mã nguồn:
@@ -476,7 +476,7 @@ sequenceDiagram
     Web->>Web: Tự động cập nhật danh sách Subtasks trên giao diện
 ```
 
-### 3. Sơ đồ Tuần tự: Sinh Báo cáo Tiến độ PMO 5 Phần bằng AI (Dual Fallback)
+### 3. Sơ đồ Tuần tự: Sinh Báo cáo Tiến độ PMO 5 Phần bằng AI (NVIDIA Nemotron 3 Ultra)
 
 ```mermaid
 sequenceDiagram
@@ -487,27 +487,20 @@ sequenceDiagram
     participant AiService as AiService
     participant DB as Task & Log Repositories
     participant Gateway as OpenRouterServiceClient
-    participant Gemini as Google Gemini 2.0 Flash
-    participant OpenRouter as OpenRouter AI Gateway
+    participant OpenRouter as OpenRouter (nvidia/nemotron-3-ultra-550b-a55b:free)
 
     PM->>Web: Nhấn nút "Tạo Báo Cáo AI"
     Web->>Controller: GET /api/ai/project/{projectId}/summary?lang=vi
     Controller->>AiService: generateDailyProjectSummary(projectId, "vi")
-    AiService->>DB: Lấy tasks & logs trong 24 giờ qua
+    AiService->>DB: Truy vấn chỉ mục tasks & logs trong 24 giờ qua (findByTaskIdInAndCreatedAtAfter)
     AiService->>AiService: Tính toán chỉ số PMO (tỷ lệ hoàn thành, rủi ro, task quá hạn)
     AiService->>AiService: Xây dựng Prompt ép định dạng JSON Array 5 phần & Biểu đồ
     AiService->>Gateway: generateContent(prompt)
-    
-    alt Tầng 1: Gọi Google Gemini Direct API thành công
-        Gateway->>Gemini: POST /v1beta/models/gemini-2.0-flash:generateContent
-        Gemini-->>Gateway: Trả về chuỗi JSON 5 phần
-    else Tầng 1 lỗi (429/Quota) -> Kích hoạt Fallback Tầng 2
-        Gateway->>OpenRouter: POST /v1/chat/completions (deepseek-r1 / qwen-2.5)
-        OpenRouter-->>Gateway: Trả về chuỗi JSON dự phòng
-    end
-
-    Gateway-->>AiService: Chuỗi văn bản thô từ AI
-    AiService->>AiService: Regex bóc tách, loại bỏ Markdown codeblock
+    Gateway->>OpenRouter: POST /api/v1/chat/completions (model: nvidia/nemotron-3-ultra-550b-a55b:free)
+    OpenRouter-->>Gateway: Trả về phản hồi kèm thẻ suy luận <think>...</think>
+    Gateway->>Gateway: Bóc tách loại bỏ thẻ <think>...</think>
+    Gateway-->>AiService: Chuỗi văn bản sạch từ AI
+    AiService->>AiService: Regex bóc tách JSON Array 5 phần, loại bỏ Markdown codeblock
     AiService-->>Controller: Dữ liệu JSON hoàn chỉnh
     Controller-->>Web: HTTP 200 OK { summary: [...] }
     Web->>Web: Render 5 phần báo cáo và vẽ 5 biểu đồ tương tác
@@ -577,8 +570,8 @@ taskRepository.save(task);
 **Cơ chế chống suy biến số thực (`PositionReindexScheduler.java`):**
 Chạy nền mỗi 10 phút, kiểm tra nếu $\Delta = |pos_{i+1} - pos_i| < 10^{-4}$ thì tự động phân phối lại tọa độ thành dãy cấp số cộng $1000.0, 2000.0, 3000.0\dots$ và phát bản tin WebSocket `"REINDEX_POSITIONS"` tới `/topic/projects/{projectId}` để tất cả client cập nhật tức thời.
 
-## 4.3. Động cơ Trợ lý AI và Chiến lược Dự phòng Kép (Dual Fallback LLM Gateway)
-Triển khai trong `OpenRouterServiceClient.java` và `AiService.java`:
+## 4.3. Động cơ Trợ lý AI NVIDIA Nemotron 3 Ultra (`OpenRouterServiceClient`)
+Triển khai trong `OpenRouterServiceClient.java` và `AiService.java` kết nối mô hình `nvidia/nemotron-3-ultra-550b-a55b:free` qua OpenRouter:
 1. **Báo cáo PMO 5 phân hệ:** Xây dựng câu lệnh Prompt ràng buộc sinh đúng 5 khối phân tích:
    * *Khối 1:* Tóm tắt Quản trị & Sức khỏe Dự án (Biểu đồ `doughnut`).
    * *Khối 2:* Phân bổ Khối lượng & Ma trận Ưu tiên (Biểu đồ `bar`).
@@ -586,25 +579,26 @@ Triển khai trong `OpenRouterServiceClient.java` và `AiService.java`:
    * *Khối 4:* Nhịp độ Hoạt động Nhóm 24h (Biểu đồ `stackedBar`).
    * *Khối 5:* Lộ trình Dự báo Hoàn thành (Biểu đồ `line`).
 2. **Tìm kiếm Ngữ nghĩa (Semantic Search):** AI phân tích ý định tìm kiếm ngôn ngữ tự nhiên, chấm điểm `relevanceScore` (0.0 - 1.0) và trích xuất lý do phù hợp.
-3. **Bóc tách Subtasks Thích ứng Lỗi:** Kết hợp phân tích JSON và Regex fallback `^(\\d+[.)]\\s*|[-*+]\\s*)` đảm bảo không bao giờ bị lỗi hiển thị.
+3. **Bóc tách Thẻ Suy luận (`<think>`) & Subtasks Thích ứng Lỗi:** Tự động loại bỏ chuỗi suy luận `<think>...</think>` của mô hình Reasoning và kết hợp phân tích JSON cùng Regex fallback `^(\\d+[.)]\\s*|[-*+]\\s*)` đảm bảo không bao giờ bị lỗi hiển thị.
 
 ## 4.4. Tối ưu Hiện diện Trực tuyến & Cơ chế Hàng đợi Kép Redis (`AiWorker` & `EmailWorker`)
 * **Presence Optimization (`CommentService.java`):** Khi người dùng mở xem tab thảo luận của một Task, `userId` được ghi vào Redis Set `task:viewers:{taskId}` với TTL 15 giây. Khi có bình luận mới, hệ thống tự động loại trừ những người đang xem trực tiếp màn hình đó khỏi danh sách gửi thông báo đẩy và email, loại bỏ triệt để hiện tượng Spam thông báo.
 * **AI Subtasks Queue Worker (`AiWorker.java`):** Khi người dùng yêu cầu phân rã công việc tự động (`POST /api/tasks/{id}/ai-subtasks`), hệ thống đẩy `AiJob` vào hàng đợi Redis `ai-subtasks-queue` qua lệnh `LPUSH` và phản hồi ngay `HTTP 202 Accepted`. Luồng nền `AiWorker` sử dụng `BRPOP` lấy tác vụ, gọi AI kèm cơ chế Retry tối đa 3 lần, lưu subtasks vào CSDL và phát sự kiện WebSocket `"AI_SUBTASKS_COMPLETED"`.
 * **Email Queue Worker (`EmailWorker.java`):** Hàng đợi `email-invitations-queue` trên Redis sử dụng cơ chế Blocking Pop (`rightPop` với timeout 5s) trên một luồng đơn `ExecutorService`, đảm bảo gửi hàng trăm thư mời tham gia dự án mượt mà mà không gây nghẽn kết nối SMTP.
 
-## 4.5. Phân hệ Thanh toán Đa cổng (VNPay 2.1.0 & PayPal Smart Buttons)
+## 4.5. Phân hệ Thanh toán Đa cổng, Kiểm soát Hạn ngạch (Quota) & Thu hồi Gói Tự động
 * **VNPay (`PaymentService.java`):** Xây dựng chuỗi tham số chuẩn hóa, băm khóa bí mật bằng thuật toán **HMAC-SHA512** và đối soát chữ ký số nghiêm ngặt thông qua hàm `verifyVnPayHash` tại endpoint callback trước khi kích hoạt gói VIP. Tự động sinh mã VietQR theo chuẩn Napas 247.
 * **PayPal:** Tích hợp trực tiếp PayPal JavaScript SDK trên giao diện, tự động quy đổi tỷ giá VNĐ sang USD và gọi API capture thanh toán tức thời có bảo vệ xác thực JWT.
+* **Kiểm soát Hạn ngạch (`WorkspaceService` & `ProjectService`) & `SubscriptionExpirationScheduler`:** Tài khoản gói `FREE` được giới hạn tối đa 3 Workspace sở hữu và 5 Dự án/Workspace; gói `PRO`/`ENTERPRISE` được mở khóa không giới hạn. Bộ lập lịch `SubscriptionExpirationScheduler` quét định kỳ hàng giờ để tự động hạ cấp các tài khoản VIP đã quá hạn `subscriptionExpiresAt` về `FREE` và gửi thông báo nhắc gia hạn.
 
 ## 4.6. Cổng Quản trị Toàn cục và Xuất Dữ liệu Excel (SheetJS)
 Trang quản trị độc lập `/admin` tích hợp:
-* Thống kê trực tiếp các chỉ số KPI: Doanh thu thực tế, số lượng tài khoản Pro/Enterprise, số lượng dự án.
+* Thống kê trực tiếp các chỉ số KPI thông qua truy vấn SQL Aggregation (`countBySubscriptionPlanIgnoreCase`, `sumCompletedRevenue`): Doanh thu thực tế, số lượng tài khoản Pro/Enterprise, số lượng dự án.
 * Giám sát trạng thái 4 dịch vụ hạ tầng (Spring Boot, PostgreSQL, Redis, MinIO).
 * Xuất báo cáo danh sách người dùng và báo cáo doanh thu tài chính ra định dạng **Microsoft Excel (.xlsx)** thông qua thư viện SheetJS.
 
-## 4.7. Hiện thực hóa Tầng Giao diện Người dùng (Next.js 16, Modular Kanban & Singleton STOMP)
-* **Kiến trúc Component Mô-đun hóa (`client/src/components/kanban/`):** Tách biệt rõ ràng các thành phần `KanbanHeader`, `KanbanBoard`, `KanbanColumn`, `KanbanCard`, `TaskDetailDrawer`, `TaskDetailModal`, `TaskDiscussion`, `AiReportModal`, `AiSearchModal`, `ProjectFilesManager` và `ProjectModals`.
+## 4.7. Hiện thực hóa Tầng Giao diện Người dùng (Next.js 16, Modular Kanban/Workspace & Singleton STOMP)
+* **Kiến trúc Component Mô-đun hóa (`client/src/components/kanban/` & `client/src/components/workspace/`):** Tách biệt rõ ràng các thành phần `KanbanHeader`, `KanbanBoard`, `KanbanListView` (chế độ Danh sách sắp xếp đa chiều), `KanbanColumn`, `KanbanCard`, `TaskDetailDrawer`, `TaskDiscussion`, `AiReportModal`, `ProjectFilesManager`, `ProjectModals`, `WorkspaceDocumentExplorer` và `WorkspaceModals`.
 * **Gộp kênh WebSocket STOMP (`useProjectSocket.ts` & `socket.ts`):** Thiết lập `StompConnectionManager` dạng Singleton duy nhất gửi kèm JWT `Authorization: Bearer <token>`, gộp chung tất cả các kênh dự án, chat và thông báo trên một kết nối TCP duy nhất.
 * **Chống Nhấp nháy Giao diện (FOUC Prevention) & Design System:** Tệp `layout.tsx` chèn script đồng bộ nạp theme từ `localStorage` trước khi hydrate; `i18n.tsx` hỗ trợ hơn 120 cặp từ khóa bản địa hóa song ngữ Việt - Anh.
 

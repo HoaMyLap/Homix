@@ -64,14 +64,17 @@ public class AuthService {
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
     public void initSystemAdmin() {
         try {
-            userRepository.findAll().forEach(user -> {
-                if (isSystemAdminEmail(user.getEmail()) && !"ADMIN".equalsIgnoreCase(user.getSystemRole())) {
-                    user.setSystemRole("ADMIN");
-                    user.setSubscriptionPlan("ENTERPRISE");
-                    userRepository.save(user);
-                    System.out.println(">>> System ADMIN role set for: " + user.getEmail());
-                }
-            });
+            java.util.List<String> adminEmails = java.util.List.of("hoamyngothi@gmail.com", "hoamyngoithi@gmail.com");
+            for (String adminEmail : adminEmails) {
+                userRepository.findByEmail(adminEmail).ifPresent(user -> {
+                    if (!"ADMIN".equalsIgnoreCase(user.getSystemRole())) {
+                        user.setSystemRole("ADMIN");
+                        user.setSubscriptionPlan("ENTERPRISE");
+                        userRepository.save(user);
+                        System.out.println(">>> System ADMIN role set for: " + user.getEmail());
+                    }
+                });
+            }
         } catch (Exception e) {
             System.err.println("Init system admin error: " + e.getMessage());
         }
@@ -93,6 +96,11 @@ public class AuthService {
 
             if (tokenInfo == null || !tokenInfo.containsKey("email")) {
                 throw new IllegalArgumentException("Mã xác thực Google không hợp lệ hoặc đã hết hạn.");
+            }
+
+            Object emailVerified = tokenInfo.get("email_verified");
+            if (emailVerified != null && !"true".equalsIgnoreCase(emailVerified.toString())) {
+                throw new IllegalArgumentException("Tài khoản Google chưa được xác minh email.");
             }
 
             String email = (String) tokenInfo.get("email");

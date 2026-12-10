@@ -8,4 +8,5 @@ import java.util.UUID;
 @Repository
 public interface ProjectRepository extends JpaRepository<ProjectEntity, UUID> {
     List<ProjectEntity> findByWorkspaceId(UUID workspaceId);
+    long countByWorkspaceId(UUID workspaceId);
 }

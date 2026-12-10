@@ -37,8 +37,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
                 String key = "ratelimit:ai:" + clientIp;
 
                 Long currentCount = redisTemplate.opsForValue().increment(key);
-                if (currentCount != null && currentCount == 1) {
-                    redisTemplate.expire(key, 60, TimeUnit.SECONDS);
+                if (currentCount != null) {
+                    Long ttl = redisTemplate.getExpire(key, TimeUnit.SECONDS);
+                    if (currentCount == 1 || ttl == null || ttl == -1) {
+                        redisTemplate.expire(key, 60, TimeUnit.SECONDS);
+                    }
                 }
 
                 if (currentCount != null && currentCount > MAX_AI_REQUESTS_PER_MINUTE) {

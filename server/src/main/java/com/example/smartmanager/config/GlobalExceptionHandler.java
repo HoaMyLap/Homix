@@ -14,7 +14,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<?> handleMaxSizeException(MaxUploadSizeExceededException exc) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(Map.of("error", "Kích thước ảnh quá lớn! Dung lượng tối đa cho phép là 10MB."));
+                .body(Map.of("error", "Kích thước tệp tin quá lớn! Dung lượng tối đa cho phép là 50MB."));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

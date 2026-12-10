@@ -43,6 +43,9 @@ public class TaskDeadlineReminderScheduler {
     @Value("${spring.mail.username:homixspace@gmail.com}")
     private String fromEmail;
 
+    @Value("${app.public-url:http://localhost:3000}")
+    private String appPublicUrl;
+
     // Run every 1 minute for demo and verification
     @Scheduled(cron = "0 */1 * * * *")
     @Transactional
@@ -130,12 +133,12 @@ public class TaskDeadlineReminderScheduler {
                         </div>
                         <p>Vui lòng cập nhật tiến độ công việc trên hệ thống Homix v2.0.</p>
                         <div style="text-align: center; margin: 30px 0;">
-                            <a href="http://localhost:3000" style="background-color: #6366f1; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Truy Cập Hệ Thống</a>
+                            <a href="%s" style="background-color: #6366f1; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Truy Cập Hệ Thống</a>
                         </div>
                         <hr style="border: none; border-top: 1px solid #eee;" />
                         <p style="font-size: 11px; color: #888; text-align: center;">Email này được gửi tự động từ hệ thống Homix v2.0 Ecosystem (%s).</p>
                     </div>
-                    """, recipientName, projectName, taskTitle, dueDate.toString(), fromEmail);
+                    """, recipientName, projectName, taskTitle, dueDate.toString(), appPublicUrl, fromEmail);
 
                 helper.setText(htmlContent, true);
                 mailSender.send(message);

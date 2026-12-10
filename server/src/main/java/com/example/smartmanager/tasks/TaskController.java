@@ -225,7 +225,7 @@ public class TaskController {
     @PreAuthorize("@securityService.hasTaskRole(#taskId, 'MEMBER')")
     public ResponseEntity<?> deleteTaskFile(@PathVariable("taskId") String taskId, @PathVariable("fileId") String fileId) {
         try {
-            taskService.deleteTaskFile(fileId);
+            taskService.deleteTaskFile(taskId, fileId);
             return ResponseEntity.ok(Map.of("message", "Xóa tệp tin thành công"));
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

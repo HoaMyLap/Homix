@@ -59,18 +59,36 @@ public class PaymentController {
             orderId = request.get("transactionId");
         }
         if (orderId == null || orderId.trim().isEmpty()) {
+            orderId = request.get("vnp_TxnRef");
+        }
+        if (orderId == null || orderId.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Thiếu mã đơn hàng thanh toán."));
         }
 
-        // Nếu có kèm chữ ký VNPay trong request thì bắt buộc đối soát chữ ký HMAC-SHA512
-        if (request.containsKey("vnp_SecureHash") && !paymentService.verifyVnPayHash(request)) {
-            return ResponseEntity.status(400).body(Map.of("error", "Chữ ký giao dịch VNPay không hợp lệ."));
+        // Kiểm tra quyền sở hữu và phương thức thanh toán của đơn hàng trước khi xác nhận hoàn tất
+        PaymentOrderEntity existingOrder;
+        try {
+            existingOrder = paymentService.getOrderById(orderId);
+        } catch (Exception e) {
+            return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
+        }
+
+        if (!existingOrder.getUserId().toString().equals(userPrincipal.getId())) {
+            return ResponseEntity.status(403).body(Map.of("error", "Bạn không có quyền xác nhận đơn hàng của người khác."));
+        }
+
+        // Đối với đơn hàng VNPay hoặc khi có tham số VNPay, bắt buộc xác thực chữ ký HMAC-SHA512
+        if ("VNPAY".equalsIgnoreCase(existingOrder.getPaymentMethod()) || request.containsKey("vnp_SecureHash")) {
+            if (!paymentService.verifyVnPayHash(request)) {
+                return ResponseEntity.status(400).body(Map.of("error", "Chữ ký giao dịch VNPay không hợp lệ hoặc bị thiếu."));
+            }
+            String vnpResponseCode = request.get("vnp_ResponseCode");
+            if (vnpResponseCode != null && !"00".equals(vnpResponseCode)) {
+                return ResponseEntity.status(400).body(Map.of("error", "Giao dịch VNPay chưa hoàn tất (Mã: " + vnpResponseCode + ")."));
+            }
         }
 
         PaymentOrderEntity completed = paymentService.confirmAndCompleteOrder(orderId);
-        if (!completed.getUserId().toString().equals(userPrincipal.getId())) {
-            return ResponseEntity.status(403).body(Map.of("error", "Bạn không có quyền xác nhận đơn hàng của người khác."));
-        }
         return ResponseEntity.ok(completed);
     }
 
@@ -182,6 +200,11 @@ public class PaymentController {
         String orderId = body.get("orderId");
         String txnId = body.get("transactionId");
         String ref = orderId != null ? orderId : txnId;
+
+        PaymentOrderEntity existingOrder = paymentService.getOrderById(ref);
+        if (!existingOrder.getUserId().toString().equals(userPrincipal.getId())) {
+            return ResponseEntity.status(403).body(Map.of("status", "FAILED", "message", "Bạn không có quyền xác nhận đơn hàng của người khác."));
+        }
 
         PaymentOrderEntity completed = paymentService.confirmAndCompleteOrder(ref);
 

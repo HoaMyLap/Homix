@@ -52,7 +52,7 @@ export function useProjectSocket({
 
     if (projectId && onChatRef.current) {
       handles.push(
-        createChatStompClient('project', projectId, (msg) => {
+        createChatStompClient('PROJECT', projectId, (msg) => {
           onChatRef.current?.(msg as Record<string, unknown>);
         })
       );

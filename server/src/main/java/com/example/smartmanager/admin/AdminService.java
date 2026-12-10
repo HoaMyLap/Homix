@@ -25,23 +25,19 @@ public class AdminService {
 
     public Map<String, Object> getDashboardStats() {
         long totalUsers = userRepository.count();
-        List<UserEntity> allUsers = userRepository.findAll();
-
-        long proUsers = allUsers.stream().filter(u -> "PRO".equalsIgnoreCase(u.getSubscriptionPlan())).count();
-        long enterpriseUsers = allUsers.stream().filter(u -> "ENTERPRISE".equalsIgnoreCase(u.getSubscriptionPlan())).count();
+        long proUsers = userRepository.countBySubscriptionPlanIgnoreCase("PRO");
+        long enterpriseUsers = userRepository.countBySubscriptionPlanIgnoreCase("ENTERPRISE");
 
         long totalWorkspaces = workspaceRepository.count();
         long totalProjects = projectRepository.count();
 
-        List<PaymentOrderEntity> allOrders = paymentOrderRepository.findAllByOrderByCreatedAtDesc();
-        long totalOrders = allOrders.size();
+        long totalOrders = paymentOrderRepository.count();
+        Long totalRevenue = paymentOrderRepository.sumCompletedRevenue();
+        if (totalRevenue == null) {
+            totalRevenue = 0L;
+        }
 
-        Long totalRevenue = allOrders.stream()
-                .filter(o -> "COMPLETED".equalsIgnoreCase(o.getStatus()))
-                .mapToLong(PaymentOrderEntity::getAmount)
-                .sum();
-
-        List<PaymentOrderEntity> recentOrders = allOrders.stream().limit(10).toList();
+        List<PaymentOrderEntity> recentOrders = paymentOrderRepository.findTop10ByOrderByCreatedAtDesc();
 
         Map<String, Object> stats = new HashMap<>();
         stats.put("totalUsers", totalUsers);

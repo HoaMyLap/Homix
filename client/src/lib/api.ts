@@ -74,6 +74,8 @@ export const api = {
     me: () => request('/users/me'),
     update: (data: { fullname: string; avatarUrl?: string }) =>
       request('/users/me', { method: 'PUT', body: JSON.stringify(data) }),
+    changePassword: (data: { currentPassword?: string; newPassword: string }) =>
+      request('/users/me/password', { method: 'PUT', body: JSON.stringify(data) }),
   },
   workspaces: {
     list: () => request('/workspaces'),
@@ -281,7 +283,7 @@ export const api = {
       paymentMethod: string;
       voucherCode?: string;
     }) => request('/payments/create-order', { method: 'POST', body: JSON.stringify(data) }),
-    confirmPayment: (data: { orderId?: string; transactionId?: string }) =>
+    confirmPayment: (data: Record<string, string | undefined>) =>
       request('/payments/confirm-payment', { method: 'POST', body: JSON.stringify(data) }),
     getOrderStatus: (orderId: string) => request(`/payments/order-status/${orderId}`),
     getUserOrders: () => request('/payments/user-orders'),

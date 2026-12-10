@@ -30,6 +30,9 @@ public class EmailWorker {
     @Value("${spring.mail.username:homixspace@gmail.com}")
     private String fromEmail;
 
+    @Value("${app.public-url:http://localhost:3000}")
+    private String appPublicUrl;
+
     private ExecutorService executorService;
     private volatile boolean running = true;
 
@@ -53,12 +56,13 @@ public class EmailWorker {
                     if (rawJob instanceof EmailJob ej) {
                         job = ej;
                     } else if (rawJob instanceof java.util.Map map) {
+                        Object inviterVal = map.get("inviterEmail") != null ? map.get("inviterEmail") : map.get("inviterName");
                         job = new EmailJob(
                             (String) map.get("recipientEmail"),
                             (String) map.get("workspaceId"),
                             (String) map.get("workspaceName"),
                             (String) map.get("role"),
-                            (String) map.get("inviterName"),
+                            inviterVal != null ? inviterVal.toString() : "Admin",
                             (String) map.get("subject"),
                             (String) map.get("content")
                         );
@@ -93,12 +97,12 @@ public class EmailWorker {
                         <p>Xin chào <strong>%s</strong>,</p>
                         <p>Bạn đã nhận được lời mời tham gia không gian làm việc <strong>"%s"</strong> với vai trò <strong>%s</strong> trên hệ thống Homix v2.0.</p>
                         <div style="text-align: center; margin: 30px 0;">
-                            <a href="http://localhost:3000/login" style="background-color: #6366f1; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Đăng Nhập Trải Nghiệm Ngay</a>
+                            <a href="%s/login" style="background-color: #6366f1; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Đăng Nhập Trải Nghiệm Ngay</a>
                         </div>
                         <hr style="border: none; border-top: 1px solid #eee;" />
                         <p style="font-size: 11px; color: #888; text-align: center;">Email này được gửi tự động từ hệ thống Homix v2.0 Ecosystem (%s).</p>
                     </div>
-                    """, job.getRecipientEmail(), job.getWorkspaceName(), job.getRole(), fromEmail);
+                    """, job.getRecipientEmail(), job.getWorkspaceName(), job.getRole(), appPublicUrl, fromEmail);
 
                 helper.setText(htmlContent, true);
                 mailSender.send(message);

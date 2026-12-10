@@ -37,7 +37,7 @@ public class ChatController {
     }
 
     @PostMapping("/workspace/{workspaceId}/send")
-    @PreAuthorize("@securityService.hasWorkspaceRole(#workspaceId, 'VIEWER')")
+    @PreAuthorize("@securityService.hasWorkspaceRole(#workspaceId, 'MEMBER')")
     public ResponseEntity<?> sendWorkspaceMessage(
             @PathVariable("workspaceId") String workspaceId,
             @RequestBody Map<String, String> payload,
@@ -62,7 +62,7 @@ public class ChatController {
     }
 
     @PostMapping("/project/{projectId}/send")
-    @PreAuthorize("@securityService.hasProjectRole(#projectId, 'VIEWER')")
+    @PreAuthorize("@securityService.hasProjectRole(#projectId, 'MEMBER')")
     public ResponseEntity<?> sendProjectMessage(
             @PathVariable("projectId") String projectId,
             @RequestBody Map<String, String> payload,

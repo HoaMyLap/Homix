@@ -38,10 +38,21 @@ public class NotificationService {
 
     public List<NotificationEntity> getUserNotifications(String userId) {
         List<NotificationEntity> list = notificationRepository.findByUserIdOrderByCreatedAtDesc(UUID.fromString(userId));
+        java.util.Set<UUID> invIds = new java.util.HashSet<>();
         for (NotificationEntity n : list) {
             if (n.getInvitationId() != null) {
-                invitationRepository.findById(n.getInvitationId())
-                        .ifPresent(inv -> n.setInvitationStatus(inv.getStatus()));
+                invIds.add(n.getInvitationId());
+            }
+        }
+        if (!invIds.isEmpty()) {
+            java.util.Map<UUID, String> statusById = new java.util.HashMap<>();
+            for (InvitationEntity inv : invitationRepository.findAllById(invIds)) {
+                statusById.put(inv.getId(), inv.getStatus());
+            }
+            for (NotificationEntity n : list) {
+                if (n.getInvitationId() != null && statusById.containsKey(n.getInvitationId())) {
+                    n.setInvitationStatus(statusById.get(n.getInvitationId()));
+                }
             }
         }
         return list;
@@ -61,11 +72,15 @@ public class NotificationService {
     @Transactional
     public void markAllAsRead(String userId) {
         List<NotificationEntity> list = notificationRepository.findByUserIdOrderByCreatedAtDesc(UUID.fromString(userId));
+        List<NotificationEntity> toUpdate = new java.util.ArrayList<>();
         for (NotificationEntity n : list) {
             if (!Boolean.TRUE.equals(n.getIsRead())) {
                 n.setIsRead(true);
-                notificationRepository.save(n);
+                toUpdate.add(n);
             }
+        }
+        if (!toUpdate.isEmpty()) {
+            notificationRepository.saveAll(toUpdate);
         }
     }
 
@@ -135,12 +150,18 @@ public class NotificationService {
             targetName = proj.getName();
             workspaceIdForProject = proj.getWorkspaceId();
 
-            Optional<WorkspaceMemberEntity> existing = workspaceMemberRepository.findById(new WorkspaceMemberId(workspaceIdForProject, invitee.getId()));
-            if (existing.isPresent()) {
+            Optional<ProjectMemberEntity> existingProjMember = projectMemberRepository.findById(new ProjectMemberId(proj.getId(), invitee.getId()));
+            if (existingProjMember.isPresent()) {
                 throw new IllegalArgumentException("Người dùng " + invitee.getEmail() + " đã có quyền truy cập dự án này");
             }
         } else {
             throw new IllegalArgumentException("Loại mục tiêu mời không hợp lệ (Phải là WORKSPACE hoặc PROJECT)");
+        }
+
+        UUID targetUuid = UUID.fromString(req.getTargetId());
+        if (invitationRepository.findByTargetTypeAndTargetIdAndInviteeIdAndTypeAndStatus(
+                req.getTargetType().toUpperCase(), targetUuid, invitee.getId(), "INVITATION", "PENDING").isPresent()) {
+            throw new IllegalArgumentException("Đã có lời mời đang chờ phản hồi cho người dùng " + invitee.getEmail());
         }
 
         // Tạo bản ghi Invitation
@@ -370,6 +391,12 @@ public class NotificationService {
             throw new IllegalArgumentException("Bạn là Admin duy nhất của Workspace này. Bạn cần chuyển quyền Admin cho thành viên khác trước khi rời!");
         }
 
+        UUID targetUuid = UUID.fromString(req.getTargetId());
+        if (invitationRepository.findByTargetTypeAndTargetIdAndInviteeIdAndTypeAndStatus(
+                req.getTargetType().toUpperCase(), targetUuid, user.getId(), "LEAVE_REQUEST", "PENDING").isPresent()) {
+            throw new IllegalArgumentException("Bạn đã gửi yêu cầu rời trước đó và đang chờ Admin phê duyệt.");
+        }
+
         // Tạo bản ghi Yêu cầu rời PENDING
         InvitationEntity leaveReq = new InvitationEntity();
         leaveReq.setTargetType(req.getTargetType().toUpperCase());
@@ -548,7 +575,17 @@ public class NotificationService {
         }
 
         notification.setIsRead(true);
-        return notificationRepository.save(notification);
+        NotificationEntity savedNotif = notificationRepository.save(notification);
+
+        // Đánh dấu đã đọc tất cả thông báo của các Admin khác liên quan đến cùng yêu cầu rời này
+        List<NotificationEntity> relatedNotifs = notificationRepository.findByInvitationId(leaveReq.getId());
+        for (NotificationEntity rn : relatedNotifs) {
+            if (!Boolean.TRUE.equals(rn.getIsRead())) {
+                rn.setIsRead(true);
+                notificationRepository.save(rn);
+            }
+        }
+        return savedNotif;
     }
 
     @Transactional
