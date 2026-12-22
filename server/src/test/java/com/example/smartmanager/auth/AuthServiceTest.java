@@ -60,7 +60,8 @@ public class AuthServiceTest {
 
     @Test
     void register_Success() {
-        when(userRepository.existsByEmail(anyString())).thenReturn(false);
+        when(userRepository.existsByEmailIgnoreCase("testuser@example.com")).thenReturn(false);
+        when(userRepository.existsByEmail("testuser@example.com")).thenReturn(false);
         when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
         when(userRepository.save(any(UserEntity.class))).thenReturn(userEntity);
 
@@ -68,12 +69,13 @@ public class AuthServiceTest {
 
         assertNotNull(createdUser);
         assertEquals("testuser@example.com", createdUser.getEmail());
+        assertEquals("USER", createdUser.getSystemRole());
         verify(userRepository, times(1)).save(any(UserEntity.class));
     }
 
     @Test
     void register_ThrowsException_WhenEmailExists() {
-        when(userRepository.existsByEmail(anyString())).thenReturn(true);
+        when(userRepository.existsByEmailIgnoreCase("testuser@example.com")).thenReturn(true);
 
         assertThrows(IllegalArgumentException.class, () -> {
             authService.register(registerRequest);
@@ -81,26 +83,28 @@ public class AuthServiceTest {
     }
 
     @Test
-    void register_AutoGrantAdminRole_WhenEmailIsAdmin() {
-        RegisterRequest adminReq = new RegisterRequest();
-        adminReq.setEmail("hoamyngothi@gmail.com");
-        adminReq.setPassword("password123");
-        adminReq.setFullname("Hoamy Admin");
+    void register_NeverAutoGrantsAdminRole_OnPublicRegistration() {
+        RegisterRequest req = new RegisterRequest();
+        req.setEmail("Hoamyngothi@gmail.com");
+        req.setPassword("password123");
+        req.setFullname("Unverified User");
 
+        when(userRepository.existsByEmailIgnoreCase("hoamyngothi@gmail.com")).thenReturn(false);
         when(userRepository.existsByEmail("hoamyngothi@gmail.com")).thenReturn(false);
         when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
         when(userRepository.save(any(UserEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        UserEntity createdUser = authService.register(adminReq);
+        UserEntity createdUser = authService.register(req);
 
         assertNotNull(createdUser);
-        assertEquals("ADMIN", createdUser.getSystemRole());
-        assertEquals("ENTERPRISE", createdUser.getSubscriptionPlan());
+        assertEquals("hoamyngothi@gmail.com", createdUser.getEmail());
+        assertEquals("USER", createdUser.getSystemRole());
+        assertEquals("FREE", createdUser.getSubscriptionPlan());
     }
 
     @Test
     void login_Success() {
-        when(userRepository.findByEmail("testuser@example.com")).thenReturn(Optional.of(userEntity));
+        when(userRepository.findByEmailIgnoreCase("testuser@example.com")).thenReturn(Optional.of(userEntity));
         when(passwordEncoder.matches("password123", "hashed_password")).thenReturn(true);
         when(tokenProvider.generateToken("testuser@example.com")).thenReturn("mocked_jwt_token");
 
@@ -112,10 +116,22 @@ public class AuthServiceTest {
     }
 
     @Test
-    void logout_BlacklistsToken() {
+    void logout_BlacklistsOnlyValidTokenWithRemainingTtl() {
         String authHeader = "Bearer mocked_jwt_token";
+        when(tokenProvider.validateToken("mocked_jwt_token")).thenReturn(true);
+        when(tokenProvider.getRemainingExpirationMs("mocked_jwt_token")).thenReturn(3600000L);
+
         authService.logout(authHeader);
 
-        verify(tokenBlacklistService, times(1)).blacklistToken(eq("mocked_jwt_token"), anyLong());
+        verify(tokenBlacklistService, times(1)).blacklistToken("mocked_jwt_token", 3600000L);
+    }
+
+    @Test
+    void logout_IgnoresInvalidToken() {
+        when(tokenProvider.validateToken("garbage_token")).thenReturn(false);
+
+        authService.logout("Bearer garbage_token");
+
+        verify(tokenBlacklistService, never()).blacklistToken(anyString(), anyLong());
     }
 }

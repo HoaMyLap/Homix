@@ -1,14 +1,18 @@
 package com.example.smartmanager.chat;
 
+import com.example.smartmanager.minio.MinioService;
 import com.example.smartmanager.users.UserEntity;
 import com.example.smartmanager.users.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -17,6 +21,28 @@ public class ChatService {
 
     private final ChatMessageRepository chatMessageRepository;
     private final UserRepository userRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Autowired(required = false)
+    private MinioService minioService;
+
+    private String refreshAttachmentUrlInContent(String content) {
+        if (minioService == null || content == null || !content.startsWith("{") || !content.endsWith("}")) {
+            return content;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(content);
+            if (node instanceof ObjectNode obj && obj.has("fileUrl")) {
+                String oldUrl = obj.path("fileUrl").asText("");
+                if (oldUrl.contains("documents/")) {
+                    obj.put("fileUrl", minioService.refreshPresignedUrlIfNeeded(oldUrl));
+                    return objectMapper.writeValueAsString(obj);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return content;
+    }
 
     @Transactional
     public ChatMessageDto saveMessage(ChatMessageDto dto) {
@@ -31,8 +57,8 @@ public class ChatService {
 
         dto.setId(saved.getId());
         dto.setCreatedAt(saved.getCreatedAt());
+        dto.setContent(refreshAttachmentUrlInContent(saved.getContent()));
 
-        // Enrich sender info
         userRepository.findById(dto.getSenderId()).ifPresent(user -> {
             dto.setSenderName(user.getFullname());
             dto.setSenderAvatarUrl(user.getAvatarUrl());
@@ -45,13 +71,13 @@ public class ChatService {
     public List<ChatMessageDto> getMessageHistory(String targetType, UUID targetId) {
         List<ChatMessageEntity> messages = chatMessageRepository.findByTargetTypeAndTargetIdOrderByCreatedAtAsc(targetType, targetId);
         if (messages.isEmpty()) {
-            return java.util.Collections.emptyList();
+            return Collections.emptyList();
         }
-        java.util.Set<UUID> senderIds = messages.stream()
+        Set<UUID> senderIds = messages.stream()
                 .map(ChatMessageEntity::getSenderId)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        java.util.Map<UUID, UserEntity> usersById = userRepository.findAllById(senderIds).stream()
+        Map<UUID, UserEntity> usersById = userRepository.findAllById(senderIds).stream()
                 .collect(Collectors.toMap(UserEntity::getId, u -> u));
 
         return messages.stream().map(msg -> {
@@ -60,7 +86,7 @@ public class ChatService {
             dto.setSenderId(msg.getSenderId());
             dto.setTargetId(msg.getTargetId());
             dto.setTargetType(msg.getTargetType());
-            dto.setContent(msg.getContent());
+            dto.setContent(refreshAttachmentUrlInContent(msg.getContent()));
             dto.setCreatedAt(msg.getCreatedAt());
 
             UserEntity user = usersById.get(msg.getSenderId());

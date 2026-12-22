@@ -8,4 +8,6 @@ import java.util.UUID;
 @Repository
 public interface ChatMessageRepository extends JpaRepository<ChatMessageEntity, UUID> {
     List<ChatMessageEntity> findByTargetTypeAndTargetIdOrderByCreatedAtAsc(String targetType, UUID targetId);
+    List<ChatMessageEntity> findByContentContaining(String substring);
+    void deleteByTargetTypeAndTargetId(String targetType, UUID targetId);
 }

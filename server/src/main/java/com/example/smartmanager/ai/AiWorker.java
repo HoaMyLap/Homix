@@ -7,6 +7,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 @Component
+@ConditionalOnProperty(name = "app.workers.enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 @Slf4j
 public class AiWorker {
@@ -62,6 +64,7 @@ public class AiWorker {
                 processJobWithRetry(job);
             } catch (Exception e) {
                 if (running) {
+                    log.warn("⚠️ [AiWorker] Lỗi trong vòng lặp lắng nghe Redis queue: {}", e.getMessage());
                     try {
                         Thread.sleep(2000);
                     } catch (InterruptedException ie) {
@@ -75,6 +78,7 @@ public class AiWorker {
 
     public void processJobWithRetry(AiJob job) {
         int attempt = 0;
+        String lastError = "Không thể phân rã công việc bằng AI";
         while (attempt < MAX_RETRIES) {
             attempt++;
             try {
@@ -97,8 +101,9 @@ public class AiWorker {
                 log.info("✅ [AiWorker] Hoàn tất tạo {} subtasks cho taskId={}", createdSubtasks.size(), job.getTaskId());
                 return;
             } catch (Exception e) {
+                lastError = e.getMessage() != null ? e.getMessage() : lastError;
                 log.warn("⚠️ [AiWorker] Lỗi khi xử lý job AI cho taskId={} (Lần {}/{}): {}",
-                        job.getTaskId(), attempt, MAX_RETRIES, e.getMessage());
+                        job.getTaskId(), attempt, MAX_RETRIES, lastError);
                 if (attempt < MAX_RETRIES) {
                     try {
                         Thread.sleep(1500L * attempt);
@@ -110,5 +115,21 @@ public class AiWorker {
             }
         }
         log.error("❌ [AiWorker] Thất bại sau {} lần thử cho taskId={}", MAX_RETRIES, job.getTaskId());
+        if (job.getProjectId() != null) {
+            try {
+                messagingTemplate.convertAndSend(
+                        "/topic/projects/" + job.getProjectId(),
+                        Map.of(
+                                "action", "AI_SUBTASKS_FAILED",
+                                "taskId", job.getTaskId(),
+                                "projectId", job.getProjectId(),
+                                "error", lastError,
+                                "actorId", job.getUserId() != null ? job.getUserId() : ""
+                        )
+                );
+            } catch (Exception ex) {
+                log.warn("Không thể phát thông báo AI_SUBTASKS_FAILED: {}", ex.getMessage());
+            }
+        }
     }
 }

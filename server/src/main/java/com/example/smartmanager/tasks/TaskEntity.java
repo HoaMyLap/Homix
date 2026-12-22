@@ -1,5 +1,7 @@
 package com.example.smartmanager.tasks;
 
+import com.example.smartmanager.config.FlexibleLocalDateTimeDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -24,15 +26,16 @@ public class TaskEntity {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String status = "TODO"; // TODO, IN_PROGRESS, DONE
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String priority = "MEDIUM"; // LOW, MEDIUM, HIGH, URGENT
 
     @Column(nullable = false)
     private Double position = 0.0;
 
+    @JsonDeserialize(using = FlexibleLocalDateTimeDeserializer.class)
     @Column(name = "due_date")
     private LocalDateTime dueDate;
 
@@ -60,4 +63,9 @@ public class TaskEntity {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
 }

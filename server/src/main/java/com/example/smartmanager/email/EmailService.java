@@ -8,6 +8,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 @Service
 @RequiredArgsConstructor
@@ -32,6 +33,11 @@ public class EmailService {
             helper.setTo(toEmail);
             helper.setSubject("🎉 Hóa Đơn Xác Nhận Thanh Toán Gói VIP " + planType + " Thành Công");
 
+            String safeName = HtmlUtils.htmlEscape(fullname != null ? fullname : "");
+            String safePlan = HtmlUtils.htmlEscape(planType != null ? planType : "");
+            String safeTx = HtmlUtils.htmlEscape(transactionId != null ? transactionId : "");
+            String safeAmount = HtmlUtils.htmlEscape(amount != null ? amount : "");
+
             String htmlContent = String.format("""
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 25px; border: 1px solid #e2e8f0; border-radius: 16px; background-color: #ffffff;">
                     <div style="text-align: center; margin-bottom: 20px;">
@@ -51,7 +57,7 @@ public class EmailService {
                     </div>
                     <p style="font-size: 11px; color: #94a3b8; text-align: center; margin-top: 30px;">Email tự động gửi từ Homix Platform. Vui lòng không trả lời trực tiếp email này.</p>
                 </div>
-                """, fullname, planType, transactionId, planType, amount, appPublicUrl);
+                """, safeName, safePlan, safeTx, safePlan, safeAmount, appPublicUrl);
 
             helper.setText(htmlContent, true);
             mailSender.send(message);
@@ -71,6 +77,9 @@ public class EmailService {
             helper.setTo(toEmail);
             helper.setSubject("⚠️ Nhắc Nhở: Gói VIP " + planType + " Của Bạn Sắp Hết Hạn Sau " + daysRemaining + " Ngày");
 
+            String safeName = HtmlUtils.htmlEscape(fullname != null ? fullname : "");
+            String safePlan = HtmlUtils.htmlEscape(planType != null ? planType : "");
+
             String htmlContent = String.format("""
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 25px; border: 1px solid #fed7aa; border-radius: 16px; background-color: #fff7ed;">
                     <h2 style="color: #c2410c; text-align: center;">Thông Báo Gia Hạn Gói VIP Homix</h2>
@@ -82,7 +91,7 @@ public class EmailService {
                     </div>
                     <p style="font-size: 11px; color: #9a3412; text-align: center;">Homix v2.0 Platform Customer Support.</p>
                 </div>
-                """, fullname, planType, daysRemaining, appPublicUrl);
+                """, safeName, safePlan, daysRemaining, appPublicUrl);
 
             helper.setText(htmlContent, true);
             mailSender.send(message);

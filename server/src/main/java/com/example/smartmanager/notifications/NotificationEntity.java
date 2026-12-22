@@ -30,7 +30,7 @@ public class NotificationEntity {
     @Column(name = "is_read", nullable = false)
     private Boolean isRead = false;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String type; // ASSIGNMENT, COMMENT, WORKSPACE, INVITATION, LEAVE_REQUEST
 
     @Column(name = "invitation_id")

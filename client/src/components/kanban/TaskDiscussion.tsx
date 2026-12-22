@@ -136,11 +136,17 @@ export function TaskDiscussionList({
     return null;
   };
 
+  const isSafeAttachmentUrl = (url: unknown): url is string => {
+    if (typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    return /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/smartmanager/');
+  };
+
   const renderCommentContent = (content: string) => {
     if (content && content.startsWith('{') && content.endsWith('}')) {
       try {
         const payload = JSON.parse(content);
-        if (payload.attachmentType === 'image') {
+        if (payload.attachmentType === 'image' && isSafeAttachmentUrl(payload.fileUrl)) {
           return (
             <div className="space-y-2 p-1 max-w-[320px]">
               {payload.text && <p className="mb-2">{payload.text}</p>}
@@ -150,20 +156,19 @@ export function TaskDiscussionList({
                 rel="noopener noreferrer"
                 className="block overflow-hidden rounded-lg border border-border"
               >
-                { }
                 <img
                   src={payload.fileUrl}
-                  alt={payload.fileName}
+                  alt={payload.fileName || 'Attachment'}
                   className="max-w-full max-h-[220px] object-cover hover:scale-[1.02] transition-transform rounded-lg"
                 />
               </a>
               <div className="flex items-center justify-between text-[9px] text-zinc-500 pt-1 border-t border-border-subtle/40 mt-1">
                 <span className="truncate max-w-[180px]">{payload.fileName}</span>
-                <span>({(payload.fileSize / 1024).toFixed(1)} KB)</span>
+                <span>({((Number(payload.fileSize) || 0) / 1024).toFixed(1)} KB)</span>
               </div>
             </div>
           );
-        } else if (payload.attachmentType === 'file') {
+        } else if (payload.attachmentType === 'file' && isSafeAttachmentUrl(payload.fileUrl)) {
           return (
             <div className="flex flex-col gap-2 p-2 bg-black/5 dark:bg-white/5 rounded-xl border border-border-subtle/50 max-w-[320px]">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -173,7 +178,7 @@ export function TaskDiscussionList({
                     {payload.fileName}
                   </p>
                   <p className="text-[9px] text-muted">
-                    {(payload.fileSize / 1024).toFixed(1)} KB
+                    {((Number(payload.fileSize) || 0) / 1024).toFixed(1)} KB
                   </p>
                 </div>
               </div>
@@ -201,7 +206,8 @@ export function TaskDiscussionList({
     const isOwner = comment.userId === currentUserId;
     const liked = comment.likedUserIds?.includes(currentUserId);
     const likesCount = comment.likedUserIds?.length || 0;
-    const authorName = getMemberName(comment.userId);
+    const authorName = comment.authorName || getMemberName(comment.userId);
+    const safeAvatar = isSafeAttachmentUrl(comment.authorAvatarUrl) ? comment.authorAvatarUrl : null;
 
     return (
       <div
@@ -211,9 +217,17 @@ export function TaskDiscussionList({
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center flex-wrap gap-2">
-            <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold shrink-0">
-              {authorName.charAt(0).toUpperCase()}
-            </div>
+            {safeAvatar ? (
+              <img
+                src={safeAvatar}
+                alt={authorName}
+                className="w-6 h-6 rounded-full object-cover shrink-0 border border-border"
+              />
+            ) : (
+              <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold shrink-0">
+                {(authorName || 'U').charAt(0).toUpperCase()}
+              </div>
+            )}
             <span className="text-xs font-bold text-heading">{authorName}</span>
             {getRoleBadge(comment)}
             {comment.replyToUserId && (

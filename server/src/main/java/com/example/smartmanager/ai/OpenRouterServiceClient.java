@@ -9,6 +9,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -24,15 +25,24 @@ public class OpenRouterServiceClient {
     @Value("${app.ai.openrouter.api-key:${OPENROUTER_API_KEY:}}")
     private String openrouterApiKey;
 
+    @Value("${app.ai.openrouter.model:nvidia/nemotron-3-ultra-550b-a55b:free}")
+    private String configuredModel = EXCLUSIVE_MODEL;
+
+    @Value("${app.public-url:http://localhost:3000}")
+    private String appPublicUrl = "http://localhost:3000";
+
     private final ObjectMapper objectMapper;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = createRestTemplate();
 
     private static final String OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
 
-    /**
-     * Gọi duy nhất model nvidia/nemotron-3-ultra-550b-a55b:free qua OpenRouter API.
-     * Không sử dụng bất kỳ model dự phòng hay dữ liệu mẫu local nào khác.
-     */
+    private static RestTemplate createRestTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(10000);
+        factory.setReadTimeout(60000);
+        return new RestTemplate(factory);
+    }
+
     public String generateContent(String prompt) {
         if (openrouterApiKey == null || openrouterApiKey.trim().isEmpty()) {
             throw new IllegalStateException("AI không thể sử dụng do chưa được cấu hình OPENROUTER_API_KEY.");
@@ -40,20 +50,25 @@ public class OpenRouterServiceClient {
         return callOpenRouter(openrouterApiKey.trim(), prompt);
     }
 
+    private String resolveModel() {
+        return (configuredModel != null && !configuredModel.isBlank()) ? configuredModel.trim() : EXCLUSIVE_MODEL;
+    }
+
     private String callOpenRouter(String key, String prompt) {
+        String model = resolveModel();
         try {
             Map<String, Object> message = new HashMap<>();
             message.put("role", "user");
             message.put("content", prompt);
 
             Map<String, Object> requestBody = new HashMap<>();
-            requestBody.put("model", EXCLUSIVE_MODEL);
+            requestBody.put("model", model);
             requestBody.put("messages", Collections.singletonList(message));
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             headers.set("Authorization", "Bearer " + key);
-            headers.set("HTTP-Referer", "http://localhost:3000");
+            headers.set("HTTP-Referer", appPublicUrl != null ? appPublicUrl : "http://localhost:3000");
             headers.set("X-Title", "Homix Smart Task Manager");
 
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
@@ -61,22 +76,36 @@ public class OpenRouterServiceClient {
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 JsonNode root = objectMapper.readTree(response.getBody());
-                JsonNode textNode = root.path("choices")
-                        .path(0)
-                        .path("message")
-                        .path("content");
-                if (!textNode.isMissingNode() && !textNode.asText().isBlank()) {
+                if (root.has("error")) {
+                    String errMsg = root.path("error").path("message").asText(root.path("error").toString());
+                    throw new RuntimeException("OpenRouter báo lỗi: " + errMsg);
+                }
+
+                JsonNode textNode = root.path("choices").path(0).path("message").path("content");
+                if (textNode.isTextual() && !textNode.asText().isBlank()) {
                     String content = textNode.asText().trim();
-                    // Loại bỏ thẻ <think>...</think> nếu model reasoning trả kèm trong content
                     content = content.replaceAll("(?s)<think>.*?</think>", "").trim();
-                    log.info("Gọi thành công OpenRouter API với model duy nhất {}!", EXCLUSIVE_MODEL);
-                    return content;
+                    // Handle unclosed <think> tag if model truncated mid-thought
+                    int openThink = content.indexOf("<think>");
+                    if (openThink >= 0) {
+                        content = content.substring(0, openThink).trim();
+                    }
+                    if (!content.isBlank()) {
+                        log.info("Gọi thành công OpenRouter API với model {}!", model);
+                        return content;
+                    }
                 }
             }
-            throw new RuntimeException("Model " + EXCLUSIVE_MODEL + " trả về phản hồi rỗng.");
+            throw new RuntimeException("Model " + model + " trả về phản hồi rỗng.");
+        } catch (RuntimeException e) {
+            if (e.getMessage() != null && e.getMessage().startsWith("Không thể kết nối tới AI")) {
+                throw e;
+            }
+            log.error("Gọi OpenRouter API với model {} thất bại: {}", model, e.getMessage());
+            throw new RuntimeException("Không thể kết nối tới AI (" + model + "): " + e.getMessage(), e);
         } catch (Exception e) {
-            log.error("Gọi OpenRouter API với model {} thất bại: {}", EXCLUSIVE_MODEL, e.getMessage());
-            throw new RuntimeException("Không thể kết nối tới AI (" + EXCLUSIVE_MODEL + "): " + e.getMessage(), e);
+            log.error("Gọi OpenRouter API với model {} thất bại: {}", model, e.getMessage());
+            throw new RuntimeException("Không thể kết nối tới AI (" + model + "): " + e.getMessage(), e);
         }
     }
 

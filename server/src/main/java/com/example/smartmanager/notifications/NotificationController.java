@@ -49,7 +49,7 @@ public class NotificationController {
     }
 
     @PostMapping("/invite")
-    @PreAuthorize("('WORKSPACE'.equals(#req.targetType) and @securityService.hasWorkspaceRole(#req.targetId, 'ADMIN')) or ('PROJECT'.equals(#req.targetType) and @securityService.hasProjectRole(#req.targetId, 'ADMIN'))")
+    @PreAuthorize("('WORKSPACE'.equalsIgnoreCase(#req.targetType) and @securityService.hasWorkspaceRole(#req.targetId, 'ADMIN')) or ('PROJECT'.equalsIgnoreCase(#req.targetType) and @securityService.hasProjectRole(#req.targetId, 'ADMIN'))")
     public ResponseEntity<?> inviteUser(
             @Valid @RequestBody InviteUserRequest req,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
@@ -62,13 +62,20 @@ public class NotificationController {
     }
 
     @PostMapping("/invite-batch")
-    @PreAuthorize("('WORKSPACE'.equals(#req.targetType) and @securityService.hasWorkspaceRole(#req.targetId, 'ADMIN')) or ('PROJECT'.equals(#req.targetType) and @securityService.hasProjectRole(#req.targetId, 'ADMIN'))")
+    @PreAuthorize("('WORKSPACE'.equalsIgnoreCase(#req.targetType) and @securityService.hasWorkspaceRole(#req.targetId, 'ADMIN')) or ('PROJECT'.equalsIgnoreCase(#req.targetType) and @securityService.hasProjectRole(#req.targetId, 'ADMIN'))")
     public ResponseEntity<?> inviteUsersBatch(
             @Valid @RequestBody BatchInviteUserRequest req,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
         try {
-            notificationService.inviteUsersBatch(req, userPrincipal.getId());
-            return ResponseEntity.ok(Map.of("message", "Gửi lời mời hàng loạt thành công"));
+            Map<String, Object> result = notificationService.inviteUsersBatch(req, userPrincipal.getId());
+            int sentCount = (int) result.getOrDefault("sentCount", 0);
+            if (sentCount == 0) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", "Không gửi được lời mời nào. Vui lòng kiểm tra lại danh sách email.",
+                        "details", result
+                ));
+            }
+            return ResponseEntity.ok(result);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

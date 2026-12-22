@@ -9,4 +9,5 @@ import java.util.UUID;
 public interface InvitationRepository extends JpaRepository<InvitationEntity, UUID> {
     Optional<InvitationEntity> findByTargetTypeAndTargetIdAndInviteeIdAndTypeAndStatus(
             String targetType, UUID targetId, UUID inviteeId, String type, String status);
+    void deleteByTargetTypeAndTargetId(String targetType, UUID targetId);
 }

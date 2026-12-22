@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -34,8 +34,14 @@ export default function ProfilePage() {
   const [subscriptionPlan, setSubscriptionPlan] = useState('FREE');
   const [subscriptionExpiresAt, setSubscriptionExpiresAt] = useState('');
   const [systemRole, setSystemRole] = useState('USER');
+  const [hasPassword, setHasPassword] = useState(true);
   const [paymentOrders, setPaymentOrders] = useState<PaymentOrderItem[]>([]);
   const [visibleOrdersCount, setVisibleOrdersCount] = useState(5);
+
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,12 +67,13 @@ export default function ProfilePage() {
       setSubscriptionPlan(user.subscriptionPlan || 'FREE');
       setSubscriptionExpiresAt(user.subscriptionExpiresAt || '');
       setSystemRole(user.systemRole || 'USER');
+      setHasPassword(user.hasPassword !== false);
     } catch {
-      setError(language === 'vi' ? 'Không thể tải thông tin hồ sơ.' : 'Failed to load profile details.');
+      setError(languageRef.current === 'vi' ? 'Không thể tải thông tin hồ sơ.' : 'Failed to load profile details.');
     } finally {
       setLoading(false);
     }
-  }, [language]);
+  }, []);
 
   const loadUserOrders = useCallback(async () => {
     try {
@@ -160,10 +167,14 @@ export default function ProfilePage() {
 
     setPasswordSaving(true);
     try {
-      await api.users.changePassword({
-        currentPassword,
+      const res = await api.users.changePassword({
+        currentPassword: hasPassword ? currentPassword : '',
         newPassword,
       });
+      if (res?.token) {
+        localStorage.setItem('token', res.token);
+      }
+      setHasPassword(true);
       setPasswordMsg(language === 'vi' ? 'Đã bảo mật và đổi mật khẩu tài khoản thành công!' : 'Password updated successfully!');
       setCurrentPassword('');
       setNewPassword('');
@@ -498,15 +509,20 @@ export default function ProfilePage() {
 
             <form onSubmit={handleChangePassword} className="grid grid-cols-1 md:grid-cols-3 gap-5">
               <div>
-                <label className="ui-label">{language === 'vi' ? 'Mật khẩu hiện tại' : 'Current Password'}</label>
+                <label className="ui-label">
+                  {hasPassword
+                    ? (language === 'vi' ? 'Mật khẩu hiện tại' : 'Current Password')
+                    : (language === 'vi' ? 'Mật khẩu hiện tại (Tài khoản Google — không bắt buộc)' : 'Current Password (Google account — optional)')}
+                </label>
                 <div className="relative">
                   <input
                     type="password"
-                    required
+                    required={hasPassword}
+                    disabled={!hasPassword}
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="ui-input px-4 py-2.5 text-xs pl-10"
+                    placeholder={hasPassword ? '••••••••' : (language === 'vi' ? 'Chưa thiết lập mật khẩu' : 'No password set yet')}
+                    className="ui-input px-4 py-2.5 text-xs pl-10 disabled:opacity-60"
                   />
                   <Lock className="h-4 w-4 text-muted absolute left-3.5 top-3" />
                 </div>
@@ -615,11 +631,17 @@ export default function ProfilePage() {
                             <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
                               order.status === 'COMPLETED'
                                 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                                : order.status === 'FAILED' || order.status === 'CANCELLED'
+                                  ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                             }`}>
-                              {order.status === 'COMPLETED' 
-                                ? (language === 'vi' ? 'Thành công' : 'Completed') 
-                                : (language === 'vi' ? 'Chờ xác nhận' : 'Pending')}
+                              {order.status === 'COMPLETED'
+                                ? (language === 'vi' ? 'Thành công' : 'Completed')
+                                : order.status === 'FAILED'
+                                  ? (language === 'vi' ? 'Thất bại' : 'Failed')
+                                  : order.status === 'CANCELLED'
+                                    ? (language === 'vi' ? 'Đã hủy' : 'Cancelled')
+                                    : (language === 'vi' ? 'Chờ xác nhận' : 'Pending')}
                             </span>
                           </td>
                         </tr>

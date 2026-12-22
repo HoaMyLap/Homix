@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { api } from '@/lib/api';
+import { api, clearAuthStorage } from '@/lib/api';
 import { useLanguage } from '@/lib/i18n';
 import ThemeToggle from '@/components/ThemeToggle';
 import { 
@@ -84,6 +84,11 @@ export default function StandaloneAdminPortal() {
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
 
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
+
   const checkAdminAndLoadData = useCallback(async () => {
     try {
       setLoading(true);
@@ -96,7 +101,7 @@ export default function StandaloneAdminPortal() {
       if (user.systemRole !== 'ADMIN') {
         setIsAdmin(false);
         setAccessError(
-          language === 'vi' 
+          languageRef.current === 'vi' 
             ? 'Quyền truy cập bị từ chối. Trang này dành riêng cho Quản Trị Viên Hệ Thống Homix.' 
             : 'Access Denied. This standalone portal is reserved for Homix System Administrators.'
         );
@@ -117,11 +122,11 @@ export default function StandaloneAdminPortal() {
       setPaymentsList(paymentsRes || []);
     } catch (err: unknown) {
       console.error(err);
-      setAccessError(err instanceof Error ? err.message : (language === 'vi' ? 'Không thể kết nối đến hệ thống quản trị.' : 'Failed to connect to admin system.'));
+      setAccessError(err instanceof Error ? err.message : (languageRef.current === 'vi' ? 'Không thể kết nối đến hệ thống quản trị.' : 'Failed to connect to admin system.'));
     } finally {
       setLoading(false);
     }
-  }, [language]);
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -240,7 +245,7 @@ export default function StandaloneAdminPortal() {
     setActionError('');
 
     try {
-      if (editPlan !== selectedUser.subscriptionPlan) {
+      if (editPlan !== selectedUser.subscriptionPlan || (editPlan !== 'FREE' && editDays > 0)) {
         await api.admin.updateUserPlan(selectedUser.id, editPlan, editDays);
       }
       if (editRole !== selectedUser.systemRole) {
@@ -259,9 +264,15 @@ export default function StandaloneAdminPortal() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.clear();
-    router.push('/login');
+  const handleLogout = async () => {
+    try {
+      await api.auth.logout();
+    } catch {
+      // Ignore logout failure and still clear client auth storage
+    } finally {
+      clearAuthStorage();
+      router.push('/login');
+    }
   };
 
   const formatDate = (dateStr: string) => {
@@ -545,7 +556,7 @@ export default function StandaloneAdminPortal() {
                   </div>
                   <div className="text-[11px] text-secondary mt-2 flex items-center justify-between pt-2 border-t border-border">
                     <span>{language === 'vi' ? 'Giao dịch thành công:' : 'Completed orders:'}</span>
-                    <strong className="text-heading font-mono">{stats?.totalOrders || 0}</strong>
+                    <strong className="text-heading font-mono">{stats?.completedOrders ?? 0}</strong>
                   </div>
                 </div>
 
@@ -856,10 +867,10 @@ export default function StandaloneAdminPortal() {
                     <span className="text-xs font-bold uppercase">{language === 'vi' ? 'Backend API Service' : 'Backend API Service'}</span>
                     <Server className="w-5 h-5 text-success" />
                   </div>
-                  <div className="text-lg font-bold text-heading font-mono">Spring Boot 3.x</div>
+                  <div className="text-lg font-bold text-heading font-mono">Spring Boot 3.4</div>
                   <div className="text-[11px] text-success flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-                    {language === 'vi' ? 'Đang chạy cổng 8000' : 'Running on Port 8000'}
+                    {language === 'vi' ? 'API hoạt động ổn định' : 'API Service Healthy'}
                   </div>
                 </div>
 
@@ -871,7 +882,7 @@ export default function StandaloneAdminPortal() {
                   <div className="text-lg font-bold text-heading font-mono">PostgreSQL 15</div>
                   <div className="text-[11px] text-accent flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-accent" />
-                    {language === 'vi' ? 'Cổng 5433 (Hoạt động tốt)' : 'Port 5433 (Healthy)'}
+                    {language === 'vi' ? 'Đã kết nối (Hoạt động tốt)' : 'Connected (Healthy)'}
                   </div>
                 </div>
 
@@ -880,10 +891,10 @@ export default function StandaloneAdminPortal() {
                     <span className="text-xs font-bold uppercase">{language === 'vi' ? 'Lưu Trữ Tệp MinIO' : 'Object Storage'}</span>
                     <HardDrive className="w-5 h-5 text-purple-400" />
                   </div>
-                  <div className="text-lg font-bold text-heading font-mono">MinIO Storage</div>
+                  <div className="text-lg font-bold text-heading font-mono">MinIO S3 Storage</div>
                   <div className="text-[11px] text-purple-400 flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-purple-400" />
-                    {language === 'vi' ? 'Cổng 9000 / Console 9001' : 'Port 9000 / Console 9001'}
+                    {language === 'vi' ? 'S3 Object Storage sẵn sàng' : 'S3 Object Storage Ready'}
                   </div>
                 </div>
 
@@ -895,7 +906,7 @@ export default function StandaloneAdminPortal() {
                   <div className="text-lg font-bold text-heading font-mono">Redis 7 Alpine</div>
                   <div className="text-[11px] text-warning flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-warning" />
-                    {language === 'vi' ? 'Cổng 6379 (Sẵn sàng)' : 'Port 6379 (Active)'}
+                    {language === 'vi' ? 'Cache & Queue sẵn sàng' : 'Cache & Queue Active'}
                   </div>
                 </div>
               </div>

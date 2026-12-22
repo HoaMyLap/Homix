@@ -35,9 +35,10 @@ public class CommentEntity {
     @Column(name = "reply_to_user_id")
     private UUID replyToUserId;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    @ElementCollection(fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 50)
     @CollectionTable(name = "comment_likes", joinColumns = @JoinColumn(name = "comment_id"))
-    @Column(name = "liked_user_id")
+    @Column(name = "liked_user_id", nullable = false)
     private Set<UUID> likedUserIds = new HashSet<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -45,6 +46,11 @@ public class CommentEntity {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
 
     @Transient
     private String authorName;

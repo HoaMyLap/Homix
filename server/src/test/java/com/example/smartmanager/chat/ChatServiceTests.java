@@ -85,7 +85,7 @@ class ChatServiceTests {
 
         when(chatMessageRepository.findByTargetTypeAndTargetIdOrderByCreatedAtAsc("WORKSPACE", targetId))
                 .thenReturn(Collections.singletonList(entity));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findAllById(any())).thenReturn(Collections.singletonList(user));
 
         List<ChatMessageDto> history = chatService.getMessageHistory("WORKSPACE", targetId);
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import PublicHeader from '@/components/PublicHeader';
 import Sidebar from '@/components/Sidebar';
@@ -9,21 +9,11 @@ import { Shield, Lock, FileText, ArrowRight, Sparkles } from 'lucide-react';
 
 export default function TermsPage() {
   const { t } = useLanguage();
-  const [isLoggedIn] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return !!localStorage.getItem('token');
-    }
-    return false;
-  });
-  const [loading] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    setIsLoggedIn(!!localStorage.getItem('token'));
+  }, []);
 
   const renderTermsContent = (showCTA = true) => (
     <>

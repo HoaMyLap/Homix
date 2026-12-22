@@ -27,7 +27,7 @@ public class ProjectDeletionRequestEntity {
     @Column(columnDefinition = "TEXT")
     private String reason;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String status = "PENDING"; // PENDING, APPROVED, REJECTED
 
     @Column(name = "created_at", nullable = false, updatable = false)

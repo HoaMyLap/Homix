@@ -3,13 +3,12 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import { createNotificationStompClient } from '@/lib/socket';
+import { createNotificationStompClient, StompClientHandle } from '@/lib/socket';
 import Sidebar from '@/components/Sidebar';
 import { 
   Bell, MessageSquare, Briefcase, UserCheck, 
   ArrowLeft, CheckCheck, Clock, Check, X
 } from 'lucide-react';
-import { Client } from '@stomp/stompjs';
 
 interface NotificationItem {
   id: string;
@@ -32,7 +31,7 @@ export default function NotificationsPage() {
   const [selectedConfirmNotif, setSelectedConfirmNotif] = useState<NotificationItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<string>('ALL');
-  const notifClientRef = useRef<Client | null>(null);
+  const notifClientRef = useRef<StompClientHandle | null>(null);
 
   const [dialogConfig, setDialogConfig] = useState<{
     show: boolean;
@@ -93,6 +92,7 @@ export default function NotificationsPage() {
     try {
       await api.notifications.respondInvitation(notificationId, action);
       loadNotifications();
+      window.dispatchEvent(new Event('homix:notifications-updated'));
     } catch (err: unknown) {
       showCustomAlert(err instanceof Error ? err.message : 'Lỗi khi phản hồi lời mời.');
     }
@@ -102,6 +102,7 @@ export default function NotificationsPage() {
     try {
       await api.notifications.respondLeave(notificationId, action);
       loadNotifications();
+      window.dispatchEvent(new Event('homix:notifications-updated'));
     } catch (err: unknown) {
       showCustomAlert(err instanceof Error ? err.message : 'Lỗi khi duyệt yêu cầu rời.');
     }
@@ -113,6 +114,7 @@ export default function NotificationsPage() {
       setNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
       );
+      window.dispatchEvent(new Event('homix:notifications-updated'));
     } catch (err) {
       console.error(err);
     }
@@ -137,6 +139,7 @@ export default function NotificationsPage() {
     try {
       await api.notifications.readAll();
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      window.dispatchEvent(new Event('homix:notifications-updated'));
     } catch (err) {
       console.error(err);
     }
@@ -213,9 +216,13 @@ export default function NotificationsPage() {
               {[
                 { id: 'ALL', label: 'Tất cả' },
                 { id: 'UNREAD', label: `Chưa đọc (${unreadCount})` },
+                { id: 'INVITATION', label: 'Lời mời' },
+                { id: 'LEAVE_REQUEST', label: 'Yêu cầu rời' },
                 { id: 'ASSIGNMENT', label: 'Phân công' },
                 { id: 'COMMENT', label: 'Bình luận' },
                 { id: 'WORKSPACE', label: 'Workspace' },
+                { id: 'PROJECT', label: 'Dự án' },
+                { id: 'SYSTEM', label: 'Hệ thống' },
               ].map((tab) => (
                 <button
                   key={tab.id}

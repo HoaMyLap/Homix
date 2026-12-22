@@ -45,7 +45,6 @@ export default function WorkspaceDocumentExplorer({
   newDocFolderName,
   canUpload = true,
   canDelete = false,
-  currentUserId = null,
   setShowCreateDocFolderModal,
   setNewDocFolderName,
   handleNavigateBreadcrumb,
@@ -119,7 +118,6 @@ export default function WorkspaceDocumentExplorer({
           {docFolders.map((folder) => (
             <div
               key={folder.id}
-              onDoubleClick={() => handleOpenFolder(folder)}
               onClick={() => handleOpenFolder(folder)}
               className="glass border border-border/85 hover:border-primary/40 p-4 rounded-xl flex items-center justify-between group cursor-pointer hover:shadow-md transition-all active:scale-[0.99]"
             >
@@ -182,7 +180,9 @@ export default function WorkspaceDocumentExplorer({
                     >
                       <Download className="h-3.5 w-3.5" />
                     </a>
-                    {(canDelete || (currentUserId && file.uploaderId === currentUserId)) && (
+                    {canDelete &&
+                      (docCurrentPath.length === 0 ||
+                        docCurrentPath[docCurrentPath.length - 1]?.type === 'workspace_folder') && (
                       <button
                         type="button"
                         onClick={(e) => {

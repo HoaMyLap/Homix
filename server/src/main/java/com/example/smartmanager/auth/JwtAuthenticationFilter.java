@@ -26,11 +26,19 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         try {
+            String path = request.getRequestURI();
+            boolean isPublicAuthOrContact = path.equals("/api/auth/login")
+                    || path.equals("/api/auth/register")
+                    || path.equals("/api/auth/google")
+                    || path.startsWith("/api/contact");
+
             String jwt = getJwtFromRequest(request);
 
-            if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)) {
+            if (!isPublicAuthOrContact && StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)) {
                 if (tokenBlacklistService.isBlacklisted(jwt)) {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json");
+                    response.setCharacterEncoding("UTF-8");
                     response.getWriter().write("{\"error\": \"Token đã bị đăng xuất và thu hồi (Blacklisted Token)\"}");
                     return;
                 }

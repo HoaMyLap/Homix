@@ -18,7 +18,7 @@ public class InvitationEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "target_type", nullable = false)
+    @Column(name = "target_type", nullable = false, length = 50)
     private String targetType; // WORKSPACE, PROJECT
 
     @Column(name = "target_id", nullable = false)
@@ -30,13 +30,13 @@ public class InvitationEntity {
     @Column(name = "invitee_id", nullable = false)
     private UUID inviteeId;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String role; // ADMIN, MEMBER, VIEWER
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String type = "INVITATION"; // INVITATION, LEAVE_REQUEST
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String status = "PENDING"; // PENDING, ACCEPTED, REJECTED, APPROVED, REJECTED_LEAVE
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -44,4 +44,9 @@ public class InvitationEntity {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
 }

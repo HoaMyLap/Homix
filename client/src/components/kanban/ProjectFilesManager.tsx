@@ -26,6 +26,7 @@ import {
 interface ProjectFilesManagerProps {
   t: ReturnType<typeof useLanguage>['t'];
   canUpdateProject: boolean;
+  canDeleteProjectAsset?: boolean;
   fileUploading: boolean;
   uploadProgress: { current: number; total: number } | null;
   folderPath: Array<{ id: string; name: string }>;
@@ -48,6 +49,7 @@ interface ProjectFilesManagerProps {
 export default function ProjectFilesManager({
   t,
   canUpdateProject,
+  canDeleteProjectAsset = false,
   fileUploading,
   uploadProgress,
   folderPath,
@@ -175,13 +177,10 @@ export default function ProjectFilesManager({
                   {projectFolders.map((folder) => (
                     <div
                       key={folder.id}
-                      onDoubleClick={() => onOpenFolder(folder.id, folder.name)}
+                      onClick={() => onOpenFolder(folder.id, folder.name)}
                       className="bg-amber-500/5 hover:bg-amber-500/10 border border-amber-500/20 hover:border-amber-500/40 rounded-2xl p-4 shadow-sm hover:shadow-md transition-all group flex items-center justify-between cursor-pointer"
                     >
-                      <div
-                        className="flex items-center gap-3 min-w-0 flex-1"
-                        onClick={() => onOpenFolder(folder.id, folder.name)}
-                      >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
                           <Folder className="h-6 w-6" />
                         </div>
@@ -193,7 +192,7 @@ export default function ProjectFilesManager({
                         </div>
                       </div>
 
-                      {canUpdateProject && (
+                      {canDeleteProjectAsset && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -308,7 +307,7 @@ export default function ProjectFilesManager({
                             >
                               <Download className="h-4 w-4" />
                             </a>
-                            {canUpdateProject && (
+                            {canDeleteProjectAsset && (
                               <button
                                 type="button"
                                 onClick={() => onDeleteProjectFile(file.id, file.name)}

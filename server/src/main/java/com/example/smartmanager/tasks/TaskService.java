@@ -1,48 +1,152 @@
 package com.example.smartmanager.tasks;
 
-import com.example.smartmanager.notifications.NotificationService;
 import com.example.smartmanager.ai.OpenRouterServiceClient;
+import com.example.smartmanager.notifications.NotificationService;
+import com.example.smartmanager.projects.ProjectEntity;
+import com.example.smartmanager.projects.ProjectMemberId;
+import com.example.smartmanager.projects.ProjectMemberRepository;
+import com.example.smartmanager.projects.ProjectRepository;
+import com.example.smartmanager.workspaces.WorkspaceMemberId;
+import com.example.smartmanager.workspaces.WorkspaceMemberRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class TaskService {
+
+    private static final Set<String> VALID_STATUSES = Set.of("TODO", "IN_PROGRESS", "DONE");
+    private static final Set<String> VALID_PRIORITIES = Set.of("LOW", "MEDIUM", "HIGH", "URGENT");
 
     private final TaskRepository taskRepository;
     private final TaskLogRepository taskLogRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final NotificationService notificationService;
     private final OpenRouterServiceClient openRouterServiceClient;
+    private final TaskFileRepository taskFileRepository;
+
+    @Autowired(required = false)
+    private com.example.smartmanager.minio.MinioService minioService;
+
+    @Autowired(required = false)
+    private ProjectRepository projectRepository;
+
+    @Autowired(required = false)
+    private ProjectMemberRepository projectMemberRepository;
+
+    @Autowired(required = false)
+    private WorkspaceMemberRepository workspaceMemberRepository;
+
+    private String refreshUrl(String url) {
+        return minioService != null ? minioService.refreshPresignedUrlIfNeeded(url) : url;
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    private void broadcastProjectMessage(String projectId, TaskMessage message) {
+        runAfterCommit(() -> {
+            try {
+                messagingTemplate.convertAndSend("/topic/projects/" + projectId, message);
+            } catch (Exception e) {
+                log.warn("Failed to broadcast task websocket message: {}", e.getMessage());
+            }
+        });
+    }
+
+    private void validateAssigneeMembership(UUID projectId, UUID assigneeId) {
+        if (assigneeId == null || projectId == null) return;
+        if (projectMemberRepository == null || projectRepository == null || workspaceMemberRepository == null) return;
+        boolean isProjectMember = projectMemberRepository.existsById(new ProjectMemberId(projectId, assigneeId));
+        if (isProjectMember) return;
+        Optional<ProjectEntity> projOpt = projectRepository.findById(projectId);
+        if (projOpt.isPresent()) {
+            boolean isWsMember = workspaceMemberRepository.existsById(new WorkspaceMemberId(projOpt.get().getWorkspaceId(), assigneeId));
+            if (isWsMember) return;
+        }
+        throw new IllegalArgumentException("Người được phân công không phải là thành viên của dự án hoặc không gian làm việc này.");
+    }
+
+    private String validateAndNormalizeStatus(String status) {
+        String s = (status == null || status.isBlank()) ? "TODO" : status.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_STATUSES.contains(s)) {
+            throw new IllegalArgumentException("Trạng thái công việc không hợp lệ (Chỉ chấp nhận TODO, IN_PROGRESS, DONE).");
+        }
+        return s;
+    }
+
+    private String validateAndNormalizePriority(String priority) {
+        String p = (priority == null || priority.isBlank()) ? "MEDIUM" : priority.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_PRIORITIES.contains(p)) {
+            throw new IllegalArgumentException("Mức độ ưu tiên không hợp lệ (Chỉ chấp nhận LOW, MEDIUM, HIGH, URGENT).");
+        }
+        return p;
+    }
 
     @Transactional
     public TaskEntity createTask(TaskEntity task, String creatorId) {
+        // Prevent JPA entity mass-assignment (id injection)
+        task.setId(null);
+        if (task.getTitle() == null || task.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Tiêu đề công việc không được để trống");
+        }
+        task.setTitle(task.getTitle().trim());
+        task.setStatus(validateAndNormalizeStatus(task.getStatus()));
+        task.setPriority(validateAndNormalizePriority(task.getPriority()));
+
+        if (task.getParentTaskId() != null) {
+            TaskEntity parent = taskRepository.findById(task.getParentTaskId())
+                    .orElseThrow(() -> new IllegalArgumentException("Công việc cha không tồn tại"));
+            if (!parent.getProjectId().equals(task.getProjectId())) {
+                throw new IllegalArgumentException("Công việc cha không thuộc cùng dự án");
+            }
+        }
+        validateAssigneeMembership(task.getProjectId(), task.getAssigneeId());
+
         if (creatorId != null) {
             task.setCreatorId(UUID.fromString(creatorId));
         }
-        
-        // Tính toán position cuối cùng cho cột
-        Optional<TaskEntity> lastTaskOpt = taskRepository.findFirstByProjectIdAndStatusOrderByPositionDesc(
-                task.getProjectId(), task.getStatus());
-        if (lastTaskOpt.isPresent()) {
-            task.setPosition(lastTaskOpt.get().getPosition() + 1.0);
+
+        // Tính toán position tách biệt cho root tasks và subtasks
+        Optional<TaskEntity> lastTaskOpt;
+        if (task.getParentTaskId() != null) {
+            lastTaskOpt = taskRepository.findFirstByParentTaskIdOrderByPositionDesc(task.getParentTaskId());
         } else {
-            task.setPosition(1.0);
+            lastTaskOpt = taskRepository.findFirstByProjectIdAndParentTaskIdIsNullAndStatusOrderByPositionDesc(
+                    task.getProjectId(), task.getStatus());
+            if (lastTaskOpt.isEmpty()) {
+                lastTaskOpt = taskRepository.findFirstByProjectIdAndStatusOrderByPositionDesc(
+                        task.getProjectId(), task.getStatus());
+            }
         }
+        task.setPosition(lastTaskOpt.map(t -> t.getPosition() + 1.0).orElse(1.0));
 
         task.setCreatedAt(LocalDateTime.now());
         task.setUpdatedAt(LocalDateTime.now());
         TaskEntity saved = taskRepository.save(task);
 
-        // Ghi nhật ký
-        TaskLogEntity log = new TaskLogEntity(
+        TaskLogEntity logEntry = new TaskLogEntity(
                 null,
                 saved.getId(),
                 creatorId != null ? UUID.fromString(creatorId) : null,
@@ -51,9 +155,8 @@ public class TaskService {
                 "Đã tạo công việc: " + saved.getTitle(),
                 LocalDateTime.now()
         );
-        taskLogRepository.save(log);
+        taskLogRepository.save(logEntry);
 
-        // Tạo thông báo nếu giao cho ai đó
         if (saved.getAssigneeId() != null && (creatorId == null || !creatorId.equals(saved.getAssigneeId().toString()))) {
             notificationService.createNotificationWithNav(
                     saved.getAssigneeId().toString(),
@@ -67,15 +170,13 @@ public class TaskService {
             );
         }
 
-        // Phát tin nhắn realtime qua WebSocket
-        TaskMessage message = new TaskMessage(
+        broadcastProjectMessage(saved.getProjectId().toString(), new TaskMessage(
                 "CREATE",
                 saved.getId().toString(),
                 saved.getProjectId().toString(),
                 saved,
                 creatorId
-        );
-        messagingTemplate.convertAndSend("/topic/projects/" + saved.getProjectId().toString(), message);
+        ));
 
         return saved;
     }
@@ -85,7 +186,7 @@ public class TaskService {
     }
 
     public List<TaskEntity> getTasksByStatus(String projectId, String status) {
-        return taskRepository.findByProjectIdAndStatusOrderByPositionAsc(
+        return taskRepository.findByProjectIdAndParentTaskIdIsNullAndStatusOrderByPositionAsc(
                 UUID.fromString(projectId), status);
     }
 
@@ -95,44 +196,46 @@ public class TaskService {
     }
 
     public List<TaskEntity> getSubtasks(String taskId) {
-        return taskRepository.findByParentTaskId(UUID.fromString(taskId));
+        return taskRepository.findByParentTaskIdOrderByPositionAsc(UUID.fromString(taskId));
     }
 
     @Transactional
     public void deleteTask(String taskId, String userId) {
         TaskEntity task = getTaskById(taskId);
+        List<String> urlsToDelete = new ArrayList<>();
+        if (taskFileRepository != null) {
+            taskFileRepository.findByTaskIdOrderByUploadedAtDesc(task.getId())
+                    .forEach(f -> urlsToDelete.add(f.getUrl()));
+        }
+
+        // Do NOT insert a TaskLogEntity referencing the deleted task (ON DELETE CASCADE wipes it / violates FK)
         taskRepository.delete(task);
 
-        // Ghi nhật ký
-        TaskLogEntity log = new TaskLogEntity(
-                null,
-                UUID.fromString(taskId),
-                userId != null ? UUID.fromString(userId) : null,
-                "DELETE",
-                task.getTitle(),
-                null,
-                LocalDateTime.now()
-        );
-        taskLogRepository.save(log);
+        if (minioService != null && !urlsToDelete.isEmpty()) {
+            runAfterCommit(() -> urlsToDelete.forEach(minioService::deleteObjectByUrl));
+        }
 
-        // Phát tin nhắn realtime qua WebSocket
-        TaskMessage message = new TaskMessage(
+        broadcastProjectMessage(task.getProjectId().toString(), new TaskMessage(
                 "DELETE",
                 task.getId().toString(),
                 task.getProjectId().toString(),
-                null,
+                task,
                 userId
-            );
-        messagingTemplate.convertAndSend("/topic/projects/" + task.getProjectId().toString(), message);
+        ));
     }
 
     @Transactional
     public TaskEntity moveTask(String taskId, String newStatus, Double prevPosition, Double nextPosition, String userId) {
         TaskEntity task = getTaskById(taskId);
         String oldStatus = task.getStatus();
-        
-        // Tính toán vị trí mới (Fractional Positioning)
+        String validatedStatus = validateAndNormalizeStatus(newStatus);
+
+        if (prevPosition != null && nextPosition != null && prevPosition > nextPosition) {
+            throw new IllegalArgumentException("Vị trí kéo thả không hợp lệ (prevPosition > nextPosition).");
+        }
+
         double newPosition;
+        boolean needsImmediateReindex = false;
         if (prevPosition == null && nextPosition == null) {
             newPosition = 1.0;
         } else if (prevPosition == null) {
@@ -141,35 +244,50 @@ public class TaskService {
             newPosition = prevPosition + 1.0;
         } else {
             newPosition = (prevPosition + nextPosition) / 2.0;
+            if (newPosition == prevPosition || newPosition == nextPosition || (nextPosition - prevPosition) < 1e-9) {
+                needsImmediateReindex = true;
+            }
         }
 
-        task.setStatus(newStatus);
-        if ("DONE".equals(oldStatus) && !"DONE".equals(newStatus)) {
+        task.setStatus(validatedStatus);
+        if ("DONE".equals(oldStatus) && !"DONE".equals(validatedStatus)) {
             task.setReminded(false);
         }
         task.setPosition(newPosition);
         task.setUpdatedAt(LocalDateTime.now());
         TaskEntity saved = taskRepository.save(task);
 
-        // Ghi log hoạt động
-        if (!oldStatus.equals(newStatus)) {
-            TaskLogEntity log = new TaskLogEntity(
+        if (needsImmediateReindex && saved.getParentTaskId() == null) {
+            List<TaskEntity> columnTasks = taskRepository.findByProjectIdAndParentTaskIdIsNullAndStatusOrderByPositionAsc(
+                    saved.getProjectId(), validatedStatus);
+            double pos = 1000.0;
+            for (TaskEntity t : columnTasks) {
+                t.setPosition(pos);
+                taskRepository.save(t);
+                if (t.getId().equals(saved.getId())) {
+                    saved.setPosition(pos);
+                }
+                pos += 1000.0;
+            }
+        }
+
+        if (!oldStatus.equals(validatedStatus)) {
+            TaskLogEntity logEntry = new TaskLogEntity(
                     null,
                     saved.getId(),
                     userId != null ? UUID.fromString(userId) : null,
                     "UPDATE_STATUS",
                     oldStatus,
-                    newStatus,
+                    validatedStatus,
                     LocalDateTime.now()
             );
-            taskLogRepository.save(log);
+            taskLogRepository.save(logEntry);
 
-            // Gửi thông báo cho người thực hiện nếu họ không phải là người di chuyển
             if (saved.getAssigneeId() != null && (userId == null || !userId.equals(saved.getAssigneeId().toString()))) {
                 notificationService.createNotificationWithNav(
                         saved.getAssigneeId().toString(),
                         "Công việc của bạn đã thay đổi trạng thái",
-                        "Công việc \"" + saved.getTitle() + "\" được chuyển sang cột: " + newStatus,
+                        "Công việc \"" + saved.getTitle() + "\" được chuyển sang cột: " + validatedStatus,
                         "ASSIGNMENT",
                         null,
                         saved.getProjectId(),
@@ -179,41 +297,56 @@ public class TaskService {
             }
         }
 
-        // Phát tin nhắn realtime qua WebSocket
-        TaskMessage message = new TaskMessage(
+        broadcastProjectMessage(saved.getProjectId().toString(), new TaskMessage(
                 "MOVE",
                 saved.getId().toString(),
                 saved.getProjectId().toString(),
                 saved,
                 userId
-        );
-        messagingTemplate.convertAndSend("/topic/projects/" + saved.getProjectId().toString(), message);
+        ));
 
         return saved;
     }
-    
+
     @Transactional
     public TaskEntity updateTask(TaskEntity taskDetails, String userId) {
         TaskEntity task = getTaskById(taskDetails.getId().toString());
+
+        // Enforce client optimistic locking when version is supplied
+        if (taskDetails.getVersion() != null && task.getVersion() != null
+                && !taskDetails.getVersion().equals(task.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(TaskEntity.class, task.getId());
+        }
+
+        if (taskDetails.getTitle() != null) {
+            if (taskDetails.getTitle().isBlank()) {
+                throw new IllegalArgumentException("Tiêu đề công việc không được để trống");
+            }
+            task.setTitle(taskDetails.getTitle().trim());
+        }
+        if (taskDetails.getDescription() != null) {
+            task.setDescription(taskDetails.getDescription());
+        }
+        if (taskDetails.getPriority() != null) {
+            task.setPriority(validateAndNormalizePriority(taskDetails.getPriority()));
+        }
+
+        validateAssigneeMembership(task.getProjectId(), taskDetails.getAssigneeId());
+
         UUID oldAssignee = task.getAssigneeId();
-        
         if (taskDetails.getDueDate() != null && !taskDetails.getDueDate().equals(task.getDueDate())) {
             task.setReminded(false);
         } else if (taskDetails.getDueDate() == null && task.getDueDate() != null) {
             task.setReminded(false);
         }
-        
-        task.setTitle(taskDetails.getTitle());
-        task.setDescription(taskDetails.getDescription());
-        task.setPriority(taskDetails.getPriority());
+
         task.setDueDate(taskDetails.getDueDate());
         task.setAssigneeId(taskDetails.getAssigneeId());
         task.setUpdatedAt(LocalDateTime.now());
-        
+
         TaskEntity saved = taskRepository.save(task);
-        
-        // Ghi log hoạt động cập nhật
-        TaskLogEntity log = new TaskLogEntity(
+
+        TaskLogEntity logEntry = new TaskLogEntity(
                 null,
                 saved.getId(),
                 userId != null ? UUID.fromString(userId) : null,
@@ -222,11 +355,10 @@ public class TaskService {
                 "Đã cập nhật chi tiết công việc",
                 LocalDateTime.now()
         );
-        taskLogRepository.save(log);
+        taskLogRepository.save(logEntry);
 
-        // Thông báo cho người được phân công mới
-        if (saved.getAssigneeId() != null && !saved.getAssigneeId().equals(oldAssignee) && 
-            (userId == null || !userId.equals(saved.getAssigneeId().toString()))) {
+        if (saved.getAssigneeId() != null && !saved.getAssigneeId().equals(oldAssignee) &&
+                (userId == null || !userId.equals(saved.getAssigneeId().toString()))) {
             notificationService.createNotificationWithNav(
                     saved.getAssigneeId().toString(),
                     "Bạn được phân công công việc mới",
@@ -239,16 +371,14 @@ public class TaskService {
             );
         }
 
-        // Phát tin nhắn realtime qua WebSocket
-        TaskMessage message = new TaskMessage(
+        broadcastProjectMessage(saved.getProjectId().toString(), new TaskMessage(
                 "UPDATE",
                 saved.getId().toString(),
                 saved.getProjectId().toString(),
                 saved,
                 userId
-        );
-        messagingTemplate.convertAndSend("/topic/projects/" + saved.getProjectId().toString(), message);
-        
+        ));
+
         return saved;
     }
 
@@ -269,8 +399,7 @@ public class TaskService {
         task.setUpdatedAt(LocalDateTime.now());
         TaskEntity saved = taskRepository.save(task);
 
-        // Ghi log hoạt động
-        TaskLogEntity log = new TaskLogEntity(
+        TaskLogEntity logEntry = new TaskLogEntity(
                 null,
                 saved.getId(),
                 userId != null ? UUID.fromString(userId) : null,
@@ -279,17 +408,15 @@ public class TaskService {
                 newStatus,
                 LocalDateTime.now()
         );
-        taskLogRepository.save(log);
+        taskLogRepository.save(logEntry);
 
-        // Phát tin nhắn realtime qua WebSocket
-        TaskMessage message = new TaskMessage(
+        broadcastProjectMessage(saved.getProjectId().toString(), new TaskMessage(
                 "UPDATE",
                 saved.getId().toString(),
                 saved.getProjectId().toString(),
                 saved,
                 userId
-        );
-        messagingTemplate.convertAndSend("/topic/projects/" + saved.getProjectId().toString(), message);
+        ));
 
         return saved;
     }
@@ -320,7 +447,9 @@ public class TaskService {
 
         TaskEntity task = getTaskById(taskId);
         List<TaskEntity> createdSubtasks = new ArrayList<>();
-        double currentPosition = 1.0;
+        double currentPosition = taskRepository.findFirstByParentTaskIdOrderByPositionDesc(task.getId())
+                .map(t -> t.getPosition() + 1.0)
+                .orElse(1.0);
 
         for (String title : subtaskTitles) {
             if (title == null || title.trim().isEmpty()) continue;
@@ -339,8 +468,7 @@ public class TaskService {
             TaskEntity savedSub = taskRepository.save(subtask);
             createdSubtasks.add(savedSub);
 
-            // Ghi nhật ký từng subtask
-            TaskLogEntity log = new TaskLogEntity(
+            TaskLogEntity logEntry = new TaskLogEntity(
                     null,
                     savedSub.getId(),
                     userId != null ? UUID.fromString(userId) : null,
@@ -349,23 +477,21 @@ public class TaskService {
                     "Tạo subtask cho task \"" + task.getTitle() + "\": " + title.trim(),
                     LocalDateTime.now()
             );
-            taskLogRepository.save(log);
+            taskLogRepository.save(logEntry);
 
-            // Phát tin nhắn realtime qua WebSocket
-            TaskMessage message = new TaskMessage(
+            broadcastProjectMessage(savedSub.getProjectId().toString(), new TaskMessage(
                     "CREATE",
                     savedSub.getId().toString(),
                     savedSub.getProjectId().toString(),
                     savedSub,
                     userId
-            );
-            messagingTemplate.convertAndSend("/topic/projects/" + savedSub.getProjectId().toString(), message);
+            ));
         }
 
         return createdSubtasks;
     }
 
-    @Transactional
+    // Do NOT annotate @Transactional here so DB connection is not held open during external OpenRouter HTTP call
     public List<TaskEntity> generateAiSubtasks(String taskId, String userId) {
         List<String> titles = suggestAiSubtasks(taskId);
         return addBatchSubtasks(taskId, titles, userId);
@@ -377,10 +503,11 @@ public class TaskService {
             throw new IllegalArgumentException("Danh sách công việc không được để trống");
         }
         UUID projectUuid = UUID.fromString(request.getProjectId());
-        List<TaskEntity> createdList = new java.util.ArrayList<>();
+        List<TaskEntity> createdList = new ArrayList<>();
 
         for (TaskEntity task : request.getTasks()) {
             if (task.getTitle() != null && !task.getTitle().isBlank()) {
+                task.setId(null);
                 task.setProjectId(projectUuid);
                 if (task.getStatus() == null || task.getStatus().isBlank()) {
                     task.setStatus("TODO");
@@ -395,15 +522,6 @@ public class TaskService {
         return createdList;
     }
 
-    private final TaskFileRepository taskFileRepository;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.example.smartmanager.minio.MinioService minioService;
-
-    private String refreshUrl(String url) {
-        return minioService != null ? minioService.refreshPresignedUrlIfNeeded(url) : url;
-    }
-
     public List<TaskFileEntity> getTaskFiles(String taskId) {
         List<TaskFileEntity> files = taskFileRepository.findByTaskIdOrderByUploadedAtDesc(UUID.fromString(taskId));
         for (TaskFileEntity f : files) {
@@ -414,6 +532,7 @@ public class TaskService {
 
     @Transactional
     public TaskFileEntity saveTaskFile(String taskId, TaskFileEntity file, String uploaderId) {
+        file.setId(null);
         file.setTaskId(UUID.fromString(taskId));
         if (uploaderId != null) {
             file.setUploaderId(UUID.fromString(uploaderId));
@@ -430,11 +549,22 @@ public class TaskService {
         if (!file.getTaskId().toString().equals(taskId)) {
             throw new IllegalArgumentException("Tệp tin không thuộc công việc này");
         }
+        String url = file.getUrl();
         taskFileRepository.deleteById(fId);
+        if (minioService != null) {
+            runAfterCommit(() -> minioService.deleteObjectByUrl(url));
+        }
     }
 
     @Transactional
     public void deleteTaskFile(String fileId) {
-        taskFileRepository.deleteById(UUID.fromString(fileId));
+        UUID fId = UUID.fromString(fileId);
+        taskFileRepository.findById(fId).ifPresent(f -> {
+            String url = f.getUrl();
+            taskFileRepository.deleteById(fId);
+            if (minioService != null) {
+                runAfterCommit(() -> minioService.deleteObjectByUrl(url));
+            }
+        });
     }
 }

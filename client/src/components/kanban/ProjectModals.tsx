@@ -937,11 +937,11 @@ export function LikesModal({
                 className="flex items-center gap-3 p-2 rounded-xl hover:bg-surface/60 border border-transparent hover:border-border/50 transition-all"
               >
                 <div className="w-8 h-8 rounded-full bg-primary/20 text-primary flex items-center justify-center text-xs font-bold shrink-0">
-                  {u.fullname.charAt(0).toUpperCase()}
+                  {(u.fullname || 'U').charAt(0).toUpperCase()}
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-bold text-heading truncate">{u.fullname}</span>
-                  <span className="text-[10px] text-muted truncate">{u.email}</span>
+                  <span className="text-xs font-bold text-heading truncate">{u.fullname || 'Thành viên'}</span>
+                  {u.email && <span className="text-[10px] text-muted truncate">{u.email}</span>}
                 </div>
               </div>
             ))

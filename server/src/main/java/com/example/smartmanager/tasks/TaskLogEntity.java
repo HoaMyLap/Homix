@@ -24,7 +24,7 @@ public class TaskLogEntity {
     @Column(name = "user_id")
     private UUID userId;
 
-    @Column(name = "action_type", nullable = false)
+    @Column(name = "action_type", nullable = false, length = 100)
     private String actionType; // CREATE, UPDATE_STATUS, UPDATE_ASSIGNEE, ADD_COMMENT, AI_SUBTASKS_GEN
 
     @Column(name = "old_value", columnDefinition = "TEXT")

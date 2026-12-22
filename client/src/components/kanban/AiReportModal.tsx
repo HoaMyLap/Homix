@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { jsonrepair } from 'jsonrepair';
 import {
   ArrowLeft,
@@ -34,6 +34,14 @@ export default function AiReportModal({
   tasks,
   members,
 }: AiReportModalProps) {
+  const [localFullname, setLocalFullname] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocalFullname(localStorage.getItem('fullname'));
+  }, []);
+
+  const rootTasks = tasks.filter((t) => !t.parentTaskId);
+
   return (
     <div
       id="ai-report-side-panel"
@@ -213,7 +221,7 @@ export default function AiReportModal({
                       BÁO CÁO NGHIỆM THU DỰ ÁN
                     </h1>
                     <p className="text-xs text-zinc-400 mt-1">
-                      Chủ nhiệm: {members.find((m) => m.role === 'ADMIN')?.fullname || (typeof window !== 'undefined' ? localStorage.getItem('fullname') : null) || 'Ban Quản lý Dự án'} • Ngày lập: {new Date().toLocaleDateString('vi-VN')} • Hệ thống Homix v2.0
+                      Chủ nhiệm: {members.find((m) => m.role === 'ADMIN')?.fullname || localFullname || 'Ban Quản lý Dự án'} • Ngày lập: {new Date().toLocaleDateString('vi-VN')} • Hệ thống Homix v2.0
                     </p>
                   </div>
 
@@ -234,8 +242,8 @@ export default function AiReportModal({
                       <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                     </div>
                     {(() => {
-                      const total = tasks.length;
-                      const done = tasks.filter((t) => t.status === 'DONE').length;
+                      const total = rootTasks.length;
+                      const done = rootTasks.filter((t) => t.status === 'DONE').length;
                       const rate = total > 0 ? Math.round((done / total) * 100) : 0;
                       return (
                         <>
@@ -258,10 +266,10 @@ export default function AiReportModal({
                       </span>
                       <Briefcase className="h-4 w-4 text-violet-400" />
                     </div>
-                    <div className="text-lg font-bold text-zinc-100 mt-1.5">{tasks.length}</div>
+                    <div className="text-lg font-bold text-zinc-100 mt-1.5">{rootTasks.length}</div>
                     <div className="text-[9px] text-zinc-500 mt-2">
-                      Done: {tasks.filter((t) => t.status === 'DONE').length} • Todo:{' '}
-                      {tasks.filter((t) => t.status === 'TODO').length}
+                      Done: {rootTasks.filter((t) => t.status === 'DONE').length} • Todo:{' '}
+                      {rootTasks.filter((t) => t.status === 'TODO').length}
                     </div>
                   </div>
 
@@ -370,11 +378,13 @@ function parseAiReport(content: string): { sections: ReportSection[]; rawText: s
         rawSections = Object.values(parsedObj) as Array<Record<string, unknown>>;
       }
 
-      const sections: ReportSection[] = rawSections.map((sec) => ({
-        title: String(sec.title || sec['Tiêu đề'] || sec.name || 'Mục phân tích'),
-        content: String(sec.content || sec['Nội dung'] || sec.description || ''),
-        chart: (sec.chart || sec['biểu đồ'] || sec.chartConfig || null) as ChartConfig | null,
-      }));
+      const sections: ReportSection[] = rawSections
+        .filter((sec): sec is Record<string, unknown> => Boolean(sec) && typeof sec === 'object')
+        .map((sec) => ({
+          title: String(sec.title || sec['Tiêu đề'] || sec.name || 'Mục phân tích'),
+          content: String(sec.content || sec['Nội dung'] || sec.description || ''),
+          chart: (sec.chart || sec['biểu đồ'] || sec.chartConfig || null) as ChartConfig | null,
+        }));
 
       if (sections.length > 0) {
         return { sections, rawText: '' };
@@ -636,12 +646,14 @@ const LineChart = ({ config }: { config: ChartConfig }) => {
     `${paddingLeft + chartWidth},${paddingTop + chartHeight}`,
   ].join(' ');
 
+  const safeGradId = `areaGrad-${(config?.title || 'chart').replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
   return (
     <div className="w-full">
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-56">
         <defs>
           <linearGradient
-            id={`areaGrad-${config.title.replace(/\s+/g, '')}`}
+            id={safeGradId}
             x1="0"
             y1="0"
             x2="0"
@@ -674,7 +686,7 @@ const LineChart = ({ config }: { config: ChartConfig }) => {
 
         <polygon
           points={areaPoints}
-          fill={`url(#areaGrad-${config.title.replace(/\s+/g, '')})`}
+          fill={`url(#${safeGradId})`}
         />
 
         <polyline
@@ -794,14 +806,13 @@ const StackedBarChart = ({ config }: { config: ChartConfig }) => {
           return (
             <div
               key={idx}
+              title={`${labels[idx] || 'Mục'}: ${val}`}
               style={{
                 width: `${widthPct}%`,
                 backgroundColor: colorsList[idx % colorsList.length],
               }}
               className="h-full first:rounded-l-full last:rounded-r-full transition-all cursor-pointer"
-            >
-              <title>{`${labels[idx] || 'Mục'}: ${val}`}</title>
-            </div>
+            />
           );
         })}
       </div>

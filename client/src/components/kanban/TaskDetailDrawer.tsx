@@ -256,7 +256,16 @@ export default function TaskDetailDrawer({
                 value={editTitle}
                 disabled={!canEditTask}
                 onChange={(e) => setEditTitle(e.target.value)}
-                onBlur={() => onUpdateTaskDetails()}
+                onBlur={() => {
+                  const trimmed = editTitle.trim();
+                  if (!trimmed) {
+                    setEditTitle(selectedTask.title);
+                    return;
+                  }
+                  if (trimmed !== selectedTask.title) {
+                    onUpdateTaskDetails({ title: trimmed });
+                  }
+                }}
                 className="ui-input px-4 py-2 text-sm disabled:opacity-75 disabled:cursor-not-allowed"
               />
             </div>
@@ -267,7 +276,11 @@ export default function TaskDetailDrawer({
                 value={editDesc}
                 disabled={!canEditTask}
                 onChange={(e) => setEditDesc(e.target.value)}
-                onBlur={() => onUpdateTaskDetails()}
+                onBlur={() => {
+                  if (editDesc !== (selectedTask.description || '')) {
+                    onUpdateTaskDetails({ description: editDesc });
+                  }
+                }}
                 rows={3}
                 className="ui-input px-4 py-2.5 text-sm resize-none disabled:opacity-75 disabled:cursor-not-allowed"
               />
@@ -331,7 +344,7 @@ export default function TaskDetailDrawer({
                     const val = e.target.value || null;
                     setEditDueDate(val);
                     onUpdateTaskDetails({
-                      dueDate: val ? new Date(val).toISOString() : null,
+                      dueDate: val ? (val.length === 16 ? `${val}:00` : val) : null,
                     });
                   }}
                   className="ui-input px-3 py-2 text-xs disabled:opacity-75 disabled:cursor-not-allowed"

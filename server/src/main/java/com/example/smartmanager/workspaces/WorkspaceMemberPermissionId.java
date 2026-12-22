@@ -20,6 +20,6 @@ public class WorkspaceMemberPermissionId implements Serializable {
     @Column(name = "user_id")
     private UUID userId;
 
-    @Column(name = "permission")
+    @Column(name = "permission", length = 100)
     private String permission;
 }

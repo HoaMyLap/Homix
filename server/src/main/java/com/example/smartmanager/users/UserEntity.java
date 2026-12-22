@@ -24,16 +24,16 @@ public class UserEntity {
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 100)
     private String fullname;
 
-    @Column(name = "avatar_url")
+    @Column(name = "avatar_url", columnDefinition = "TEXT")
     private String avatarUrl;
 
-    @Column(name = "system_role", nullable = false)
+    @Column(name = "system_role", nullable = false, length = 50)
     private String systemRole = "USER";
 
-    @Column(name = "subscription_plan", nullable = false)
+    @Column(name = "subscription_plan", nullable = false, length = 50)
     private String subscriptionPlan = "FREE";
 
     @Column(name = "subscription_expires_at")

@@ -17,6 +17,6 @@ public class WorkspaceRolePermissionId implements Serializable {
     @Column(name = "role_id")
     private UUID roleId;
 
-    @Column(name = "permission")
+    @Column(name = "permission", length = 100)
     private String permission;
 }

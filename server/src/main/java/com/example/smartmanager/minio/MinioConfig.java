@@ -8,13 +8,13 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class MinioConfig {
 
-    @Value("${minio.endpoint:http://localhost:9000}")
+    @Value("${minio.endpoint:http://127.0.0.1:9020}")
     private String endpoint;
 
-    @Value("${minio.access-key:minioadmin}")
+    @Value("${minio.access-key:}")
     private String accessKey;
 
-    @Value("${minio.secret-key:minioadminpassword}")
+    @Value("${minio.secret-key:}")
     private String secretKey;
 
     @Bean

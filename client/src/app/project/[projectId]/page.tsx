@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback, Suspense } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useProjectSocket } from '@/hooks/useProjectSocket';
@@ -44,6 +44,7 @@ interface ProjectDetails {
 interface WorkspaceMemberInfo {
   userId: string;
   role: string;
+  roleId?: string;
   customRoleName?: string;
 }
 
@@ -58,19 +59,17 @@ interface PermissionOverrideInfo {
   allowed: boolean;
 }
 
-export default function ProjectKanbanPage() {
+function ProjectKanbanPageContent() {
   const router = useRouter();
   const { projectId } = useParams() as { projectId: string };
   const searchParams = useSearchParams();
   const { t, language } = useLanguage();
 
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [currentUserId] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('userId') || '';
-    }
-    return '';
-  });
+  const [currentUserId, setCurrentUserId] = useState<string>('');
+  useEffect(() => {
+    setCurrentUserId(localStorage.getItem('userId') || '');
+  }, []);
   const [workspaceId, setWorkspaceId] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
   const [activeChat, setActiveChat] = useState<'WORKSPACE' | 'PROJECT' | null>(null);
@@ -213,6 +212,7 @@ export default function ProjectKanbanPage() {
   const [aiSubtaskAdding, setAiSubtaskAdding] = useState(false);
   const [showAiSummaryModal, setShowAiSummaryModal] = useState(false);
   const [aiSummaryContent, setAiSummaryContent] = useState('');
+  const [aiSummaryLanguage, setAiSummaryLanguage] = useState('');
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
   const [isReportStale, setIsReportStale] = useState(true);
 
@@ -252,8 +252,9 @@ export default function ProjectKanbanPage() {
       return override.allowed;
     }
     if (isWorkspaceAdmin) return true;
-    const myRole = currentUserWorkspaceMember?.customRoleName;
-    const customRole = customRoles.find((r) => r.name === myRole);
+    const customRole = currentUserWorkspaceMember?.roleId
+      ? customRoles.find((r) => r.id === currentUserWorkspaceMember.roleId)
+      : customRoles.find((r) => r.name === currentUserWorkspaceMember?.customRoleName);
     if (customRole) {
       return customRole.permissions.includes(permKey);
     }
@@ -262,6 +263,7 @@ export default function ProjectKanbanPage() {
     if (sysRole === 'MEMBER') {
       return [
         'PROJECT_VIEW',
+        'PROJECT_UPDATE',
         'TASK_CREATE',
         'TASK_UPDATE',
         'TASK_DELETE',
@@ -278,10 +280,11 @@ export default function ProjectKanbanPage() {
   const canInviteToProject =
     isWorkspaceAdmin || projectRole === 'ADMIN' || checkPermission('PROJECT_UPDATE');
   const canUpdateProject = !isViewer && checkPermission('PROJECT_UPDATE');
+  const canDeleteProjectAsset = isWorkspaceAdmin || projectRole === 'ADMIN';
 
   // Load project files from Backend API
   const loadProjectFiles = useCallback(
-    async (folderId: string | null = currentFolderId) => {
+    async (folderId: string | null = null) => {
       if (!projectId) return;
       try {
         localStorage.removeItem(`homix_project_files_${projectId}`);
@@ -295,7 +298,7 @@ export default function ProjectKanbanPage() {
         console.error('Lỗi khi tải danh sách file từ backend:', e);
       }
     },
-    [projectId, currentFolderId]
+    [projectId]
   );
 
   const loadTasks = useCallback(async () => {
@@ -477,9 +480,11 @@ export default function ProjectKanbanPage() {
       setAiSearchResults(results || []);
       setShowAiSearchModal(true);
     } catch (err: unknown) {
+      setAiSearchResults([]);
       setAiSearchError(
         err instanceof Error ? err.message : 'Lỗi khi kết nối tới trợ lý AI.'
       );
+      setShowAiSearchModal(true);
     } finally {
       setAiSearchLoading(false);
     }
@@ -593,12 +598,13 @@ export default function ProjectKanbanPage() {
         tasks: excelTasks,
       });
 
+      const importedCount = excelTasks.length;
       setShowExcelTaskModal(false);
-      setExcelTasks([]);
+      handleClearExcelTaskFile();
       requestProjectDetails();
       loadTasks();
       showCustomAlert(
-        `Đã thêm thành công ${excelTasks.length} công việc từ file Excel vào bảng Kanban!`
+        `Đã thêm thành công ${importedCount} công việc từ file Excel vào bảng Kanban!`
       );
     } catch (err: unknown) {
       setExcelTaskError(
@@ -645,9 +651,19 @@ export default function ProjectKanbanPage() {
     setIsReportStale(true);
 
     if (action === 'REINDEX_POSITIONS' || action === 'AI_SUBTASKS_COMPLETED') {
+      setAiSubtaskLoading(false);
       loadTasks();
       if (selectedTask && taskId && selectedTask.id === taskId) {
         loadTaskDetails(taskId);
+      }
+      return;
+    }
+
+    if (action === 'AI_SUBTASKS_FAILED') {
+      setAiSubtaskLoading(false);
+      if (selectedTask && taskId && selectedTask.id === taskId) {
+        const errText = typeof msg.error === 'string' && msg.error ? msg.error : 'AI phân rã công việc thất bại.';
+        showCustomAlert(errText);
       }
       return;
     }
@@ -698,6 +714,21 @@ export default function ProjectKanbanPage() {
       }
     });
 
+    if (selectedTask) {
+      if (action === 'CREATE' && payload && payload.parentTaskId === selectedTask.id) {
+        const subObj = payload as unknown as Task;
+        setSubtasks((prev) => {
+          if (prev.some((s) => s.id === subObj.id)) return prev;
+          return [...prev, subObj];
+        });
+      } else if ((action === 'UPDATE' || action === 'MOVE') && payload && payload.parentTaskId === selectedTask.id) {
+        const subObj = payload as unknown as Task;
+        setSubtasks((prev) => prev.map((s) => (s.id === subObj.id ? subObj : s)));
+      } else if (action === 'DELETE' && taskId && taskId !== selectedTask.id) {
+        setSubtasks((prev) => prev.filter((s) => s.id !== taskId));
+      }
+    }
+
     if (selectedTask && selectedTask.id === taskId) {
       if (
         (action === 'ADD_COMMENT' || action === 'UPDATE_COMMENT' || action === 'LIKE_COMMENT') &&
@@ -718,20 +749,10 @@ export default function ProjectKanbanPage() {
         setComments((prev) =>
           prev.filter((c) => c.id !== commentObj.id && c.parentCommentId !== commentObj.id)
         );
-      } else if (action === 'CREATE' && payload && payload.parentTaskId === taskId) {
-        const subObj = payload as unknown as Task;
-        setSubtasks((prev) => {
-          if (prev.some((s) => s.id === subObj.id)) return prev;
-          return [...prev, subObj];
-        });
       } else if (action === 'UPDATE' && payload && payload.id === selectedTask.id) {
         setSelectedTask(payload as unknown as Task);
       } else if (action === 'DELETE') {
-        if (taskId === selectedTask.id) {
-          setSelectedTask(null);
-        } else {
-          setSubtasks((prev) => prev.filter((s) => s.id !== taskId));
-        }
+        setSelectedTask(null);
       }
     }
   };
@@ -751,7 +772,7 @@ export default function ProjectKanbanPage() {
 
     requestProjectDetails();
     loadTasks();
-    loadProjectFiles();
+    loadProjectFiles(null);
   }, [projectId, router, requestProjectDetails, loadTasks, loadProjectFiles]);
 
   const loadTaskFiles = async (taskId: string) => {
@@ -763,8 +784,19 @@ export default function ProjectKanbanPage() {
     }
   };
 
+  const prevSelectedTaskIdRef = useRef<string | null>(null);
+  const selectedTaskId = selectedTask?.id ?? null;
+
   useEffect(() => {
-    if (selectedTask) {
+    if (!selectedTask) {
+      prevSelectedTaskIdRef.current = null;
+      return;
+    }
+
+    const isTaskChanged = prevSelectedTaskIdRef.current !== selectedTask.id;
+    prevSelectedTaskIdRef.current = selectedTask.id;
+
+    if (isTaskChanged) {
       setEditTitle(selectedTask.title);
       setEditDesc(selectedTask.description || '');
       setEditPriority(selectedTask.priority);
@@ -792,7 +824,7 @@ export default function ProjectKanbanPage() {
       loadTaskFiles(selectedTask.id);
       loadTaskDetails(selectedTask.id);
     }
-  }, [selectedTask, searchParams, highlightCommentId, loadTaskDetails]);
+  }, [selectedTaskId, selectedTask, searchParams, highlightCommentId, loadTaskDetails]);
 
   const handleUploadTaskFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -940,6 +972,11 @@ export default function ProjectKanbanPage() {
   const [quickFilterPriority, setQuickFilterPriority] = useState('ALL');
   const [quickFilterMyTasks, setQuickFilterMyTasks] = useState(false);
 
+  const getAllRootTasksByStatus = (status: string) =>
+    tasks
+      .filter((t) => t.status === status && !t.parentTaskId)
+      .sort((a, b) => a.position - b.position);
+
   const getTasksByStatus = (status: string) => {
     const keyword = quickFilterText.trim().toLowerCase();
     return tasks
@@ -1005,7 +1042,9 @@ export default function ProjectKanbanPage() {
           overrides.dueDate !== undefined
             ? overrides.dueDate
             : editDueDate
-            ? new Date(editDueDate).toISOString()
+            ? editDueDate.length === 16
+              ? `${editDueDate}:00`
+              : editDueDate
             : null,
       });
       setSelectedTask(updated);
@@ -1328,7 +1367,7 @@ export default function ProjectKanbanPage() {
   };
 
   const handleFetchAiSummary = async () => {
-    if (aiSummaryContent && !isReportStale) {
+    if (aiSummaryContent && !isReportStale && aiSummaryLanguage === language) {
       setShowAiSummaryModal(true);
       return;
     }
@@ -1340,6 +1379,7 @@ export default function ProjectKanbanPage() {
       setAiSummaryContent(
         data.summary || (language === 'vi' ? 'Không có hoạt động.' : 'No data.')
       );
+      setAiSummaryLanguage(language);
       setIsReportStale(false);
     } catch (err: unknown) {
       setAiSummaryContent(
@@ -1371,7 +1411,7 @@ export default function ProjectKanbanPage() {
     const taskId = draggedTaskId || e.dataTransfer.getData('text/plain');
     if (!taskId) return;
 
-    const columnTasks = getTasksByStatus(targetStatus);
+    const columnTasks = getAllRootTasksByStatus(targetStatus);
     const movedTask = tasks.find((t) => t.id === taskId);
     if (!movedTask) return;
 
@@ -1380,11 +1420,20 @@ export default function ProjectKanbanPage() {
       columnTasks.length > 0 &&
       columnTasks[columnTasks.length - 1].id === taskId
     ) {
+      setDraggedTaskId(null);
       return;
     }
 
     const prevPosition =
       columnTasks.length > 0 ? columnTasks[columnTasks.length - 1].position : null;
+    const optimisticPos = prevPosition !== null ? prevPosition + 1.0 : 1.0;
+    const previousTasks = tasks;
+
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === taskId ? { ...t, status: targetStatus, position: optimisticPos } : t
+      )
+    );
 
     try {
       await api.tasks.move(taskId, {
@@ -1393,6 +1442,7 @@ export default function ProjectKanbanPage() {
         nextPosition: null,
       });
     } catch (err: unknown) {
+      setTasks(previousTasks);
       showCustomAlert(err instanceof Error ? err.message : 'Không thể di chuyển công việc.');
     } finally {
       setDraggedTaskId(null);
@@ -1411,7 +1461,7 @@ export default function ProjectKanbanPage() {
     const taskId = draggedTaskId || e.dataTransfer.getData('text/plain');
     if (!taskId || taskId === targetCardId) return;
 
-    const columnTasks = getTasksByStatus(targetStatus);
+    const columnTasks = getAllRootTasksByStatus(targetStatus);
     const targetIdx = columnTasks.findIndex((t) => t.id === targetCardId);
     if (targetIdx === -1) return;
 
@@ -1438,6 +1488,7 @@ export default function ProjectKanbanPage() {
         ? prevPosition + 1.0
         : (prevPosition + nextPosition) / 2.0;
 
+    const previousTasks = tasks;
     setTasks((prev) =>
       prev.map((t) =>
         t.id === taskId ? { ...t, status: targetStatus, position: optimisticPos } : t
@@ -1451,6 +1502,7 @@ export default function ProjectKanbanPage() {
         nextPosition,
       });
     } catch (err: unknown) {
+      setTasks(previousTasks);
       showCustomAlert(err instanceof Error ? err.message : 'Không thể di chuyển công việc.');
     } finally {
       setDraggedTaskId(null);
@@ -1539,6 +1591,7 @@ export default function ProjectKanbanPage() {
           <ProjectFilesManager
             t={t}
             canUpdateProject={canUpdateProject}
+            canDeleteProjectAsset={canDeleteProjectAsset}
             fileUploading={fileUploading}
             uploadProgress={uploadProgress}
             folderPath={folderPath}
@@ -1779,5 +1832,19 @@ export default function ProjectKanbanPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function ProjectKanbanPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen w-full flex items-center justify-center bg-background">
+          <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-primary"></div>
+        </div>
+      }
+    >
+      <ProjectKanbanPageContent />
+    </Suspense>
   );
 }

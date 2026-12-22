@@ -24,7 +24,7 @@ public class TaskController {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @PostMapping
-    @PreAuthorize("@securityService.hasProjectRole(#task.projectId.toString(), 'MEMBER')")
+    @PreAuthorize("#task.projectId != null and @securityService.hasProjectRole(#task.projectId.toString(), 'MEMBER')")
     public ResponseEntity<?> createTask(
             @Valid @RequestBody TaskEntity task,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
@@ -84,16 +84,12 @@ public class TaskController {
     }
 
     @PutMapping
-    @PreAuthorize("@securityService.hasTaskRole(#task.id.toString(), 'MEMBER')")
+    @PreAuthorize("#task.id != null and @securityService.hasTaskRole(#task.id.toString(), 'MEMBER')")
     public ResponseEntity<?> updateTask(
             @Valid @RequestBody TaskEntity task,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
-        try {
-            TaskEntity updated = taskService.updateTask(task, userPrincipal.getId());
-            return ResponseEntity.ok(updated);
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
-        }
+        TaskEntity updated = taskService.updateTask(task, userPrincipal.getId());
+        return ResponseEntity.ok(updated);
     }
 
     @DeleteMapping("/{id}")
@@ -156,7 +152,7 @@ public class TaskController {
     }
 
     @PostMapping("/{id}/suggest-subtasks")
-    @PreAuthorize("@securityService.hasTaskRole(#taskId, 'VIEWER')")
+    @PreAuthorize("@securityService.hasTaskRole(#taskId, 'MEMBER')")
     public ResponseEntity<?> suggestAiSubtasks(@PathVariable("id") String taskId) {
         try {
             List<String> suggestions = taskService.suggestAiSubtasks(taskId);

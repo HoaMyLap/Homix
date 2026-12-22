@@ -18,15 +18,16 @@ public class ProjectEntity {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 100)
     private String name;
 
+    @Column(columnDefinition = "TEXT")
     private String description;
 
     @Column(name = "workspace_id", nullable = false)
     private UUID workspaceId;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String status = "ACTIVE"; // ACTIVE, ARCHIVED, COMPLETED
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -34,4 +35,9 @@ public class ProjectEntity {
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
 }

@@ -35,6 +35,8 @@ class StompConnectionManager {
           client.connectHeaders = {
             Authorization: `Bearer ${token}`,
           };
+        } else {
+          client.connectHeaders = {};
         }
       },
     });
@@ -115,18 +117,18 @@ class StompConnectionManager {
 const stompManager = new StompConnectionManager();
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function createStompClient(projectId: string, onMessageReceived: (message: any) => void): StompClientHandle & Client {
-  return stompManager.subscribe(`/topic/projects/${projectId}`, onMessageReceived) as unknown as StompClientHandle & Client;
+export function createStompClient(projectId: string, onMessageReceived: (message: any) => void): StompClientHandle {
+  return stompManager.subscribe(`/topic/projects/${projectId}`, onMessageReceived);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function createNotificationStompClient(userId: string, onNotificationReceived: (notification: any) => void): StompClientHandle & Client {
-  return stompManager.subscribe(`/topic/notifications/${userId}`, onNotificationReceived) as unknown as StompClientHandle & Client;
+export function createNotificationStompClient(userId: string, onNotificationReceived: (notification: any) => void): StompClientHandle {
+  return stompManager.subscribe(`/topic/notifications/${userId}`, onNotificationReceived);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function createWorkspaceStompClient(workspaceId: string, onMessageReceived: (message: any) => void): StompClientHandle & Client {
-  return stompManager.subscribe(`/topic/workspaces/${workspaceId}`, onMessageReceived) as unknown as StompClientHandle & Client;
+export function createWorkspaceStompClient(workspaceId: string, onMessageReceived: (message: any) => void): StompClientHandle {
+  return stompManager.subscribe(`/topic/workspaces/${workspaceId}`, onMessageReceived);
 }
 
 export function createChatStompClient(
@@ -134,6 +136,6 @@ export function createChatStompClient(
   targetId: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onMessageReceived: (message: any) => void
-): StompClientHandle & Client {
-  return stompManager.subscribe(`/topic/chat/${targetType.toUpperCase()}/${targetId}`, onMessageReceived) as unknown as StompClientHandle & Client;
+): StompClientHandle {
+  return stompManager.subscribe(`/topic/chat/${targetType.toUpperCase()}/${targetId}`, onMessageReceived);
 }

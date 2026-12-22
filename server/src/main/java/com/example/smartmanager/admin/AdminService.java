@@ -3,14 +3,15 @@ package com.example.smartmanager.admin;
 import com.example.smartmanager.payments.PaymentOrderEntity;
 import com.example.smartmanager.payments.PaymentOrderRepository;
 import com.example.smartmanager.projects.ProjectRepository;
+import com.example.smartmanager.tasks.TaskRepository;
 import com.example.smartmanager.users.UserEntity;
 import com.example.smartmanager.users.UserRepository;
 import com.example.smartmanager.workspaces.WorkspaceRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -18,10 +19,16 @@ import java.util.*;
 @RequiredArgsConstructor
 public class AdminService {
 
+    private static final Set<String> VALID_PLANS = Set.of("FREE", "PRO", "ENTERPRISE");
+    private static final Set<String> VALID_ROLES = Set.of("USER", "ADMIN");
+
     private final UserRepository userRepository;
     private final WorkspaceRepository workspaceRepository;
     private final ProjectRepository projectRepository;
     private final PaymentOrderRepository paymentOrderRepository;
+
+    @Autowired(required = false)
+    private TaskRepository taskRepository;
 
     public Map<String, Object> getDashboardStats() {
         long totalUsers = userRepository.count();
@@ -30,8 +37,10 @@ public class AdminService {
 
         long totalWorkspaces = workspaceRepository.count();
         long totalProjects = projectRepository.count();
+        long totalTasks = taskRepository != null ? taskRepository.count() : 0L;
 
         long totalOrders = paymentOrderRepository.count();
+        long completedOrders = paymentOrderRepository.countCompletedOrders();
         Long totalRevenue = paymentOrderRepository.sumCompletedRevenue();
         if (totalRevenue == null) {
             totalRevenue = 0L;
@@ -45,7 +54,9 @@ public class AdminService {
         stats.put("enterpriseUsers", enterpriseUsers);
         stats.put("totalWorkspaces", totalWorkspaces);
         stats.put("totalProjects", totalProjects);
+        stats.put("totalTasks", totalTasks);
         stats.put("totalOrders", totalOrders);
+        stats.put("completedOrders", completedOrders);
         stats.put("totalRevenue", totalRevenue);
         stats.put("recentOrders", recentOrders);
 
@@ -72,12 +83,20 @@ public class AdminService {
 
     @Transactional
     public UserEntity updateUserPlan(String userId, String plan, Integer customDays) {
+        if (plan == null || plan.isBlank()) {
+            throw new IllegalArgumentException("Gói dịch vụ không được để trống");
+        }
+        String normalizedPlan = plan.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_PLANS.contains(normalizedPlan)) {
+            throw new IllegalArgumentException("Gói dịch vụ không hợp lệ. Chỉ chấp nhận FREE, PRO hoặc ENTERPRISE.");
+        }
+
         UUID uId = UUID.fromString(userId);
         UserEntity user = userRepository.findById(uId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng"));
 
-        user.setSubscriptionPlan(plan.toUpperCase());
-        if ("FREE".equalsIgnoreCase(plan)) {
+        user.setSubscriptionPlan(normalizedPlan);
+        if ("FREE".equals(normalizedPlan)) {
             user.setSubscriptionExpiresAt(null);
         } else {
             int days = customDays != null && customDays > 0 ? customDays : 365;
@@ -89,11 +108,19 @@ public class AdminService {
 
     @Transactional
     public UserEntity updateUserSystemRole(String userId, String systemRole) {
+        if (systemRole == null || systemRole.isBlank()) {
+            throw new IllegalArgumentException("Vai trò hệ thống không được để trống");
+        }
+        String normalizedRole = systemRole.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_ROLES.contains(normalizedRole)) {
+            throw new IllegalArgumentException("Vai trò hệ thống không hợp lệ. Chỉ chấp nhận USER hoặc ADMIN.");
+        }
+
         UUID uId = UUID.fromString(userId);
         UserEntity user = userRepository.findById(uId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng"));
 
-        user.setSystemRole(systemRole.toUpperCase());
+        user.setSystemRole(normalizedRole);
         return userRepository.save(user);
     }
 

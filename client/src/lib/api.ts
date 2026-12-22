@@ -1,5 +1,13 @@
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
 
+export function clearAuthStorage() {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem('token');
+  localStorage.removeItem('email');
+  localStorage.removeItem('fullname');
+  localStorage.removeItem('userId');
+}
+
 async function request(path: string, options: RequestInit = {}) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
   const headers = new Headers(options.headers || {});
@@ -19,7 +27,7 @@ async function request(path: string, options: RequestInit = {}) {
   if (!response.ok) {
     if (response.status === 401) {
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('token');
+        clearAuthStorage();
         const currentPath = window.location.pathname;
         if (
           !['/login', '/register', '/', '/features', '/pricing', '/terms', '/contact'].includes(
@@ -69,6 +77,7 @@ export const api = {
       request('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
     google: (credential: string) =>
       request('/auth/google', { method: 'POST', body: JSON.stringify({ credential }) }),
+    logout: () => request('/auth/logout', { method: 'POST' }),
   },
   users: {
     me: () => request('/users/me'),
@@ -288,8 +297,11 @@ export const api = {
     getOrderStatus: (orderId: string) => request(`/payments/order-status/${orderId}`),
     getUserOrders: () => request('/payments/user-orders'),
     cancelSubscription: () => request('/payments/cancel-subscription', { method: 'POST' }),
-    capturePaypal: (orderId: string) =>
-      request('/payments/paypal/capture', { method: 'POST', body: JSON.stringify({ orderId }) }),
+    capturePaypal: (orderId: string, paypalOrderId: string) =>
+      request('/payments/paypal/capture', {
+        method: 'POST',
+        body: JSON.stringify({ orderId, paypalOrderId }),
+      }),
   },
   admin: {
     getStats: () => request('/admin/stats'),

@@ -4,6 +4,7 @@ import com.example.smartmanager.auth.UserPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -18,13 +19,15 @@ public class CommentController {
     private final CommentService commentService;
 
     @PostMapping
-    @PreAuthorize("@securityService.hasTaskRole(#comment.taskId.toString(), 'MEMBER')")
+    @PreAuthorize("#comment.taskId != null and @securityService.hasTaskRole(#comment.taskId.toString(), 'MEMBER')")
     public ResponseEntity<?> createComment(
             @Valid @RequestBody CommentEntity comment,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
         try {
             CommentEntity created = commentService.createComment(comment, userPrincipal.getId());
             return ResponseEntity.ok(created);
+        } catch (AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -46,6 +49,8 @@ public class CommentController {
             String content = body.get("content");
             CommentEntity updated = commentService.updateComment(commentId, content, userPrincipal.getId());
             return ResponseEntity.ok(updated);
+        } catch (AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -58,6 +63,8 @@ public class CommentController {
         try {
             commentService.deleteComment(commentId, userPrincipal.getId());
             return ResponseEntity.ok(Map.of("message", "Đã xóa bình luận thành công"));
+        } catch (AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -70,6 +77,8 @@ public class CommentController {
         try {
             CommentEntity updated = commentService.toggleLike(commentId, userPrincipal.getId());
             return ResponseEntity.ok(updated);
+        } catch (AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -90,9 +99,13 @@ public class CommentController {
     }
 
     @GetMapping("/{id}/likes")
-    public ResponseEntity<?> getCommentLikes(@PathVariable("id") String commentId) {
+    public ResponseEntity<?> getCommentLikes(
+            @PathVariable("id") String commentId,
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         try {
-            return ResponseEntity.ok(commentService.getCommentLikes(commentId));
+            return ResponseEntity.ok(commentService.getCommentLikes(commentId, userPrincipal.getId()));
+        } catch (AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

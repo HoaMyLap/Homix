@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
@@ -58,21 +58,25 @@ export default function LoginPage() {
     }
   }, [language, router]);
 
+  const googleCallbackRef = useRef(handleGoogleResponse);
   useEffect(() => {
-    // Load Google Identity Services SDK
-    const script = document.createElement('script');
-    script.src = 'https://accounts.google.com/gsi/client';
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
+    googleCallbackRef.current = handleGoogleResponse;
+  }, [handleGoogleResponse]);
+
+  useEffect(() => {
+    const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+    if (!googleClientId) return;
+
+    const initGoogleButton = () => {
       if (window.google) {
         window.google.accounts.id.initialize({
-          client_id: '698168901753-34k3ie4eobqr5ucnidn7v34o07h4hdis.apps.googleusercontent.com',
-          callback: handleGoogleResponse,
+          client_id: googleClientId,
+          callback: (res) => googleCallbackRef.current(res),
         });
 
         const targetDiv = document.getElementById('googleSignInDiv');
         if (targetDiv) {
+          targetDiv.innerHTML = '';
           window.google.accounts.id.renderButton(targetDiv, {
             theme: 'outline',
             size: 'large',
@@ -83,6 +87,17 @@ export default function LoginPage() {
         }
       }
     };
+
+    if (window.google) {
+      initGoogleButton();
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = initGoogleButton;
     document.body.appendChild(script);
 
     return () => {
@@ -90,7 +105,7 @@ export default function LoginPage() {
         document.body.removeChild(script);
       } catch {}
     };
-  }, [handleGoogleResponse]);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

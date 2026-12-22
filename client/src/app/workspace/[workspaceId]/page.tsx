@@ -7,8 +7,7 @@ import { api } from '@/lib/api';
 import Sidebar from '@/components/Sidebar';
 import ChatWidget from '@/components/ChatWidget';
 import { useLanguage } from '@/lib/i18n';
-import { createWorkspaceStompClient } from '@/lib/socket';
-import { Client } from '@stomp/stompjs';
+import { createWorkspaceStompClient, StompClientHandle } from '@/lib/socket';
 import * as XLSX from 'xlsx';
 import { 
   ArrowLeft, ChevronRight, Plus, Folder, FolderOpen, Users, Trash, PlusCircle, 
@@ -145,7 +144,7 @@ export default function WorkspaceDetailPage() {
     });
   };
 
-  const stompClientRef = useRef<Client | null>(null);
+  const stompClientRef = useRef<StompClientHandle | null>(null);
 
   const handleSocketMessage = (msg: { action?: string; payload?: WorkspaceMember }) => {
     const { action, payload } = msg;
@@ -159,7 +158,16 @@ export default function WorkspaceDetailPage() {
       setMembers((prev) => prev.filter((m) => m.userId !== payload.userId));
     } else if (action === 'UPDATE_MEMBER') {
       setMembers((prev) =>
-        prev.map((m) => (m.userId === payload.userId ? { ...m, role: payload.role } : m))
+        prev.map((m) =>
+          m.userId === payload.userId
+            ? {
+                ...m,
+                role: payload.role,
+                roleId: payload.roleId,
+                customRoleName: payload.customRoleName,
+              }
+            : m
+        )
       );
     }
   };
@@ -194,6 +202,12 @@ export default function WorkspaceDetailPage() {
   }, [workspaceId]);
 
   useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      router.push('/login');
+      return;
+    }
+    loadData();
     if (workspaceId) {
       const client = createWorkspaceStompClient(workspaceId, handleSocketMessage);
       stompClientRef.current = client;
@@ -201,15 +215,6 @@ export default function WorkspaceDetailPage() {
         if (client) client.deactivate();
       };
     }
-  }, [workspaceId]);
-
-  useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      router.push('/login');
-      return;
-    }
-    loadData();
   }, [workspaceId, router, loadData]);
 
   const fetchWorkspaceDocuments = useCallback(async () => {
@@ -798,7 +803,8 @@ export default function WorkspaceDetailPage() {
         'WORKSPACE_DELETE',
         'WORKSPACE_ROLE_MANAGE',
         'WORKSPACE_MEMBER_REMOVE',
-        'WORKSPACE_MEMBER_INVITE'
+        'WORKSPACE_MEMBER_INVITE',
+        'PROJECT_DELETE'
       ];
       return !adminPermissions.includes(permKey);
     }

@@ -13,4 +13,5 @@ public interface WorkspaceFileRepository extends JpaRepository<WorkspaceFileEnti
     List<WorkspaceFileEntity> findByFolderId(UUID folderId);
     void deleteByFolderId(UUID folderId);
     void deleteByWorkspaceId(UUID workspaceId);
+    List<WorkspaceFileEntity> findByUrlContaining(String objectKey);
 }

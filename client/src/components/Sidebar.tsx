@@ -3,9 +3,8 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useParams, usePathname } from 'next/navigation';
-import { api } from '@/lib/api';
-import { createNotificationStompClient } from '@/lib/socket';
-import { Client } from '@stomp/stompjs';
+import { api, clearAuthStorage } from '@/lib/api';
+import { createNotificationStompClient, StompClientHandle } from '@/lib/socket';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useLanguage } from '@/lib/i18n';
 import { 
@@ -46,13 +45,8 @@ export default function Sidebar() {
   const params = useParams();
   const pathname = usePathname();
   
-  // Collapse/Expand state persisted in localStorage
-  const [isCollapsed, setIsCollapsed] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('sidebar_collapsed') === 'true';
-    }
-    return false;
-  });
+  // Collapse/Expand state persisted in localStorage (hydrated in useEffect to avoid SSR mismatch)
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -62,21 +56,23 @@ export default function Sidebar() {
   // Profile states
   const [fullname, setFullname] = useState('');
   const [email, setEmail] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
   const [userId, setUserId] = useState('');
   const [systemRole, setSystemRole] = useState('USER');
-  const [showProfileModal, setShowProfileModal] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
-  const [editFullname, setEditFullname] = useState('');
-  const [editAvatarUrl, setEditAvatarUrl] = useState('');
-  const [profileLoading, setProfileLoading] = useState(false);
-  const [profileError, setProfileError] = useState('');
 
   // Notification states
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [selectedConfirmNotif, setSelectedConfirmNotif] = useState<Notification | null>(null);
   const [activeToasts, setActiveToasts] = useState<Array<{ id: string; title: string; content: string; notification: Notification }>>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
-  const notifClientRef = useRef<Client | null>(null);
+  const notifClientRef = useRef<StompClientHandle | null>(null);
+  const toastTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const profileLoadedRef = useRef(false);
+
+  useEffect(() => {
+    setIsCollapsed(localStorage.getItem('sidebar_collapsed') === 'true');
+  }, []);
 
   // Click Outside Refs
   const notifRef = useRef<HTMLDivElement>(null);
@@ -99,7 +95,6 @@ export default function Sidebar() {
       if (event.key === 'Escape') {
         setShowNotifDropdown(false);
         setShowUserDropdown(false);
-        setShowProfileModal(false);
         setSelectedConfirmNotif(null);
         setMobileOpen(false);
       }
@@ -193,22 +188,32 @@ export default function Sidebar() {
     const storedUserId = localStorage.getItem('userId') || '';
     setUserId(storedUserId);
 
-    // Fetch user details
-    api.users.me().then(user => {
-      setFullname(user.fullname);
-      setEditFullname(user.fullname);
-      setEditAvatarUrl(user.avatarUrl || '');
-      localStorage.setItem('fullname', user.fullname);
-      if (user.email) setEmail(user.email);
-      if (user.systemRole) {
-        setSystemRole(user.systemRole);
-        localStorage.setItem('systemRole', user.systemRole);
-      }
-    }).catch(console.error);
+    if (!profileLoadedRef.current) {
+      profileLoadedRef.current = true;
+      api.users.me().then(user => {
+        setFullname(user.fullname);
+        localStorage.setItem('fullname', user.fullname);
+        if (user.email) setEmail(user.email);
+        if (user.avatarUrl) setAvatarUrl(user.avatarUrl);
+        if (user.systemRole) {
+          setSystemRole(user.systemRole);
+          localStorage.setItem('systemRole', user.systemRole);
+        }
+      }).catch(console.error);
+      loadNotifications();
+    }
 
     loadSidebarData();
-    loadNotifications();
   }, [workspaceId, projectId, loadSidebarData, loadNotifications]);
+
+  useEffect(() => {
+    const onNotifSync = () => {
+      loadNotifications();
+      loadSidebarData();
+    };
+    window.addEventListener('homix:notifications-updated', onNotifSync);
+    return () => window.removeEventListener('homix:notifications-updated', onNotifSync);
+  }, [loadNotifications, loadSidebarData]);
 
   // Connect Stomp client for notifications stably based on userId
   useEffect(() => {
@@ -216,7 +221,6 @@ export default function Sidebar() {
       const client = createNotificationStompClient(userId, (notif) => {
         setNotifications((prev) => [notif, ...prev]);
         
-        // Show toast notification
         setActiveToasts((prev) => [
           ...prev,
           {
@@ -227,17 +231,20 @@ export default function Sidebar() {
           },
         ]);
 
-        // Auto remove after 5 seconds
-        setTimeout(() => {
+        const timer = setTimeout(() => {
           setActiveToasts((prev) => prev.filter((t) => t.id !== notif.id));
         }, 5000);
+        toastTimersRef.current.push(timer);
       });
       notifClientRef.current = client;
     }
 
     return () => {
+      toastTimersRef.current.forEach((timer) => clearTimeout(timer));
+      toastTimersRef.current = [];
       if (notifClientRef.current) {
-        notifClientRef.current.deactivate();
+        notifClientRef.current.deactivate().catch(() => {});
+        notifClientRef.current = null;
       }
     };
   }, [userId]);
@@ -312,30 +319,16 @@ export default function Sidebar() {
     }
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProfileError('');
-    setProfileLoading(true);
-
-    try {
-      const updated = await api.users.update({
-        fullname: editFullname,
-        avatarUrl: editAvatarUrl,
-      });
-      setFullname(updated.fullname);
-      localStorage.setItem('fullname', updated.fullname);
-      setShowProfileModal(false);
-    } catch (err: unknown) {
-      setProfileError(err instanceof Error ? err.message : 'Lỗi khi cập nhật hồ sơ.');
-    } finally {
-      setProfileLoading(false);
-    }
-  };
-
   const { t, language, setLanguage } = useLanguage();
 
-  const handleLogout = () => {
-    localStorage.clear();
+  const handleLogout = async () => {
+    try {
+      await api.auth.logout();
+    } catch {
+      // Ignore logout network error and still clear local auth
+    }
+    clearAuthStorage();
+    localStorage.removeItem('systemRole');
     router.push('/login');
   };
 
@@ -407,7 +400,7 @@ export default function Sidebar() {
         {/* Brand Header */}
         <Link
           href="/"
-          className={`border-b border-border flex items-center justify-center overflow-hidden shrink-0 hover: opacity-95 transition-opacity ${
+          className={`border-b border-border flex items-center justify-center overflow-hidden shrink-0 hover:opacity-95 transition-opacity ${
             isCollapsed ? 'p-2.5 h-16' : 'px-4 py-2 h-16'
           }`}
         >
@@ -780,8 +773,8 @@ export default function Sidebar() {
             >
               <div className="flex items-center gap-2.5 truncate">
                 <div className="h-9 w-9 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center font-bold text-sm text-primary shrink-0 overflow-hidden">
-                  {editAvatarUrl ? (
-                    <img src={editAvatarUrl} alt="Avatar" className="w-full h-full object-cover" />
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
                   ) : (
                     <span>{fullname ? fullname.charAt(0).toUpperCase() : 'U'}</span>
                   )}
@@ -821,58 +814,6 @@ export default function Sidebar() {
           </div>
         </div>
       </div>
-
-      {/* Profile Modification Modal (Dời từ Header.tsx) */}
-      {showProfileModal && (
-        <div className="ui-modal-overlay">
-          <div className="w-full max-w-sm glass p-6 rounded-2xl relative">
-            <button
-              onClick={() => setShowProfileModal(false)}
-              className="absolute top-4 right-4 ui-btn-ghost p-1"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <h3 className="text-sm font-bold mb-5 font-display text-heading">Thiết lập hồ sơ</h3>
-
-            {profileError && (
-              <div className="ui-alert-error mb-4 text-[10px]">{profileError}</div>
-            )}
-
-            <form onSubmit={handleSaveProfile} className="space-y-4">
-              <div>
-                <label className="ui-label text-[10px] uppercase tracking-wider mb-1">Họ và tên</label>
-                <input
-                  type="text"
-                  required
-                  value={editFullname}
-                  onChange={(e) => setEditFullname(e.target.value)}
-                  className="ui-input px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="ui-label text-[10px] uppercase tracking-wider mb-1">Đường dẫn ảnh đại diện (Avatar URL)</label>
-                <input
-                  type="text"
-                  value={editAvatarUrl}
-                  onChange={(e) => setEditAvatarUrl(e.target.value)}
-                  placeholder="https://example.com/avatar.png"
-                  className="ui-input px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="flex gap-2.5 justify-end mt-5">
-                <button type="button" onClick={() => setShowProfileModal(false)} className="ui-btn-secondary px-3.5 py-1.5 text-xs">
-                  Hủy
-                </button>
-                <button type="submit" disabled={profileLoading} className="ui-btn-primary px-4 py-1.5 text-xs font-semibold">
-                  {profileLoading ? 'Đang lưu...' : 'Lưu lại'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </aside>
 
       {/* Center confirmation modal */}

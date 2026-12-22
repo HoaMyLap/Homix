@@ -2,6 +2,7 @@ package com.example.smartmanager.auth;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -15,18 +16,21 @@ public class TokenBlacklistService {
     private final StringRedisTemplate redisTemplate;
     private static final String BLACKLIST_PREFIX = "token:blacklist:";
 
+    @Value("${app.security.blacklist-fail-closed:false}")
+    private boolean failClosed;
+
     /**
-     * Add token to Redis Blacklist with expiration time (e.g. 24 hours)
+     * Add token to Redis Blacklist with remaining expiration time
      */
     public void blacklistToken(String token, long expirationMs) {
         if (token == null || token.isEmpty()) return;
+        if (expirationMs <= 0) return;
         try {
             String key = BLACKLIST_PREFIX + token;
-            long timeout = expirationMs > 0 ? expirationMs : 86400000L; // Default 24h
-            redisTemplate.opsForValue().set(key, "blacklisted", timeout, TimeUnit.MILLISECONDS);
-            log.info("🚫 [Redis Blacklist] Token blacklisted successfully for {} ms", timeout);
+            redisTemplate.opsForValue().set(key, "blacklisted", expirationMs, TimeUnit.MILLISECONDS);
+            log.info("🚫 [Redis Blacklist] Token blacklisted successfully for {} ms", expirationMs);
         } catch (Exception e) {
-            log.warn("⚠️ [Redis Blacklist] Không thể ghi token vào Redis Blacklist: {}", e.getMessage());
+            log.error("⚠️ [Redis Blacklist] Không thể ghi token vào Redis Blacklist: {}", e.getMessage());
         }
     }
 
@@ -40,8 +44,8 @@ public class TokenBlacklistService {
             Boolean hasKey = redisTemplate.hasKey(key);
             return Boolean.TRUE.equals(hasKey);
         } catch (Exception e) {
-            log.warn("⚠️ [Redis Blacklist] Không thể kiểm tra trạng thái token trên Redis, tạm thời cho phép: {}", e.getMessage());
-            return false;
+            log.error("⚠️ [Redis Blacklist] Không thể kiểm tra trạng thái token trên Redis: {}", e.getMessage());
+            return failClosed;
         }
     }
 }

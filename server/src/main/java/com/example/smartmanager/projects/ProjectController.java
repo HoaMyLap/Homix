@@ -18,7 +18,7 @@ public class ProjectController {
     private final ProjectService projectService;
 
     @PostMapping
-    @PreAuthorize("@securityService.hasWorkspaceRole(#project.workspaceId.toString(), 'MEMBER')")
+    @PreAuthorize("#project.workspaceId != null and @securityService.hasWorkspaceRole(#project.workspaceId.toString(), 'MEMBER')")
     public ResponseEntity<?> createProject(
             @Valid @RequestBody ProjectEntity project,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {

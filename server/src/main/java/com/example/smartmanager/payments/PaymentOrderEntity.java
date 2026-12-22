@@ -21,22 +21,22 @@ public class PaymentOrderEntity {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
-    @Column(name = "plan_type", nullable = false)
+    @Column(name = "plan_type", nullable = false, length = 50)
     private String planType; // PRO, ENTERPRISE
 
-    @Column(name = "billing_cycle", nullable = false)
+    @Column(name = "billing_cycle", nullable = false, length = 50)
     private String billingCycle; // monthly, annual
 
     @Column(nullable = false)
     private Long amount; // Amount in VND
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
     private String currency = "VND";
 
-    @Column(name = "payment_method", nullable = false)
+    @Column(name = "payment_method", nullable = false, length = 50)
     private String paymentMethod; // VNPAY, MOMO, PAYPAL, CREDIT_CARD
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String status = "PENDING"; // PENDING, COMPLETED, FAILED, CANCELLED
 
     @Column(name = "transaction_id", nullable = false, unique = true)
@@ -48,7 +48,7 @@ public class PaymentOrderEntity {
     @Column(name = "qr_code_url", columnDefinition = "TEXT")
     private String qrCodeUrl;
 
-    @Column(name = "voucher_code")
+    @Column(name = "voucher_code", length = 100)
     private String voucherCode;
 
     @Column(name = "created_at", nullable = false, updatable = false)

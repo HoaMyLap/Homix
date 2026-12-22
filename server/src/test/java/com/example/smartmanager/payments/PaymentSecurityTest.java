@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ExtendWith(MockitoExtension.class)
 class PaymentSecurityTest {
 
-    private static final String TEST_SECRET = "EPRTWZDPHRVEQOMRWWFZEKQRGYDRCUIO";
+    private static final String TEST_SECRET = "TEST_ONLY_DUMMY_VNPAY_HASH_SECRET_KEY";
 
     @Mock
     private PaymentOrderRepository paymentOrderRepository;
@@ -88,6 +88,53 @@ class PaymentSecurityTest {
         // Thiếu chữ ký
         params.remove("vnp_SecureHash");
         assertFalse(paymentService.verifyVnPayHash(params));
+    }
+
+    @Test
+    @DisplayName("Chặn VNPay replay paymentUrl không có vnp_ResponseCode hoặc lệch số tiền/mã đơn")
+    void testRejectVnPayReplayWithoutResponseCodeOrMismatchedOrder() {
+        PaymentOrderEntity order = new PaymentOrderEntity();
+        order.setId(UUID.randomUUID());
+        order.setTransactionId("HOMIX_1712345678_999");
+        order.setAmount(199000L);
+        order.setPaymentMethod("VNPAY");
+
+        // Self-signed paymentUrl params (missing vnp_ResponseCode)
+        Map<String, String> replayParams = new HashMap<>();
+        replayParams.put("vnp_Amount", "19900000");
+        replayParams.put("vnp_Command", "pay");
+        replayParams.put("vnp_TxnRef", "HOMIX_1712345678_999");
+        replayParams.put("vnp_SecureHash", computeExpectedHmac(replayParams, TEST_SECRET));
+        assertThrows(IllegalArgumentException.class, () -> paymentService.verifyVnPayOrderCallback(order, replayParams));
+
+        // Cross-order replay (different vnp_TxnRef)
+        Map<String, String> crossOrder = new HashMap<>();
+        crossOrder.put("vnp_Amount", "19900000");
+        crossOrder.put("vnp_ResponseCode", "00");
+        crossOrder.put("vnp_TxnRef", "HOMIX_OTHER_ORDER");
+        crossOrder.put("vnp_SecureHash", computeExpectedHmac(crossOrder, TEST_SECRET));
+        assertThrows(IllegalArgumentException.class, () -> paymentService.verifyVnPayOrderCallback(order, crossOrder));
+
+        // Amount mismatch
+        Map<String, String> wrongAmount = new HashMap<>();
+        wrongAmount.put("vnp_Amount", "100000");
+        wrongAmount.put("vnp_ResponseCode", "00");
+        wrongAmount.put("vnp_TxnRef", "HOMIX_1712345678_999");
+        wrongAmount.put("vnp_SecureHash", computeExpectedHmac(wrongAmount, TEST_SECRET));
+        assertThrows(IllegalArgumentException.class, () -> paymentService.verifyVnPayOrderCallback(order, wrongAmount));
+    }
+
+    @Test
+    @DisplayName("Chặn giả mạo MoMo IPN khi chưa cấu hình secret hoặc sai chữ ký")
+    void testRejectForgedMomoIpn() {
+        PaymentController controller = new PaymentController(paymentService);
+        Map<String, Object> fakeBody = Map.of("orderId", "HOMIX_1", "resultCode", 0, "signature", "fake");
+        var res = controller.momoIpn(fakeBody);
+        assertEquals(501, res.getStatusCode().value());
+
+        ReflectionTestUtils.setField(paymentService, "momoSecretKey", "momo_test_secret");
+        var resBadSig = controller.momoIpn(fakeBody);
+        assertEquals(400, resBadSig.getStatusCode().value());
     }
 
     private String computeExpectedHmac(Map<String, String> params, String secret) {

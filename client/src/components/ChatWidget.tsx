@@ -2,8 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { api } from '@/lib/api';
-import { createChatStompClient } from '@/lib/socket';
-import { Client } from '@stomp/stompjs';
+import { createChatStompClient, StompClientHandle } from '@/lib/socket';
 import { MessageSquare, MessageSquareMore, X, Send, Clock, Maximize2, Minimize2, Volume2, VolumeX, Paperclip, Image as ImageIcon, FileText, Download, Search, Upload, FolderOpen } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
 
@@ -40,27 +39,36 @@ interface ChatWidgetProps {
   onToggleExpand?: () => void;
 }
 
+// Shared AudioContext to prevent browser AudioContext leaks
+let sharedAudioCtx: AudioContext | null = null;
+
 // Sound synthesizer using Web Audio API (cross-browser and fileless)
 const playNotificationSound = () => {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    
-    // Quick double chime chime sound
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    const ctx = sharedAudioCtx;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    // Quick double chime sound
     const playChime = (freq: number, timeOffset: number) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      
+
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, ctx.currentTime + timeOffset);
-      
+
       gain.gain.setValueAtTime(0.04, ctx.currentTime + timeOffset);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + timeOffset + 0.18);
-      
+
       osc.connect(gain);
       gain.connect(ctx.destination);
-      
+
       osc.start(ctx.currentTime + timeOffset);
       osc.stop(ctx.currentTime + timeOffset + 0.2);
     };
@@ -69,6 +77,19 @@ const playNotificationSound = () => {
     playChime(880.00, 0.08); // A5
   } catch (e) {
     console.warn('Audio Context block:', e);
+  }
+};
+
+const isSafeAttachmentUrl = (url: unknown): url is string => {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
   }
 };
 
@@ -92,15 +113,16 @@ export default function ChatWidget({
   const [loading, setLoading] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  const [soundEnabled, setSoundEnabled] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('chat_sound_enabled');
-      if (saved !== null) {
-        return saved === 'true';
-      }
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('chat_sound_enabled');
+    if (saved !== null) {
+      setSoundEnabled(saved === 'true');
     }
-    return true;
-  });
+    setCurrentUserId(localStorage.getItem('userId'));
+  }, []);
 
   // Attachment states
   const [showAttachMenu, setShowAttachMenu] = useState(false);
@@ -110,9 +132,12 @@ export default function ChatWidget({
   const [isLoadingDocs, setIsLoadingDocs] = useState(false);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
 
-  const stompClientRef = useRef<Client | null>(null);
+  const stompClientRef = useRef<StompClientHandle | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const currentUserId = typeof window !== 'undefined' ? localStorage.getItem('userId') : null;
+  const currentUserIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+  }, [currentUserId]);
 
   const fetchAccessibleDocs = useCallback(async () => {
     setIsLoadingDocs(true);
@@ -184,20 +209,20 @@ export default function ChatWidget({
     if (content && content.startsWith('{') && content.endsWith('}')) {
       try {
         const payload = JSON.parse(content);
-        if (payload.attachmentType === 'image') {
+        if (payload.attachmentType === 'image' && isSafeAttachmentUrl(payload.fileUrl)) {
           return (
             <div className="space-y-2 p-1 max-w-[280px]">
               {payload.text && <p className="mb-2">{payload.text}</p>}
               <a href={payload.fileUrl} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-lg border border-border">
-                <img src={payload.fileUrl} alt={payload.fileName} className="max-w-full max-h-[180px] object-cover hover:scale-[1.02] transition-transform rounded-lg" />
+                <img src={payload.fileUrl} alt={payload.fileName || 'Image'} className="max-w-full max-h-[180px] object-cover hover:scale-[1.02] transition-transform rounded-lg" />
               </a>
               <div className="flex items-center justify-between text-[9px] text-zinc-500 pt-1 border-t border-border-subtle/40 mt-1">
                 <span className="truncate max-w-[150px]">{payload.fileName}</span>
-                <span>({(payload.fileSize / 1024).toFixed(1)} KB)</span>
+                <span>({((Number(payload.fileSize) || 0) / 1024).toFixed(1)} KB)</span>
               </div>
             </div>
           );
-        } else if (payload.attachmentType === 'file') {
+        } else if (payload.attachmentType === 'file' && isSafeAttachmentUrl(payload.fileUrl)) {
           return (
             <div className="flex flex-col gap-2 p-2 bg-black/5 dark:bg-white/5 rounded-xl border border-border-subtle/50 max-w-[280px]">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -207,7 +232,7 @@ export default function ChatWidget({
                     {payload.fileName}
                   </p>
                   <p className="text-[9px] text-muted">
-                    {(payload.fileSize / 1024).toFixed(1)} KB
+                    {((Number(payload.fileSize) || 0) / 1024).toFixed(1)} KB
                   </p>
                 </div>
               </div>
@@ -272,6 +297,13 @@ export default function ChatWidget({
 
   const activeIsOpen = isOpen !== undefined ? isOpen : internalIsOpen;
   const activeIsExpanded = isExpanded !== undefined ? isExpanded : internalIsExpanded;
+  const activeIsOpenRef = useRef(activeIsOpen);
+  useEffect(() => {
+    activeIsOpenRef.current = activeIsOpen;
+    if (activeIsOpen) {
+      setUnreadCount(0);
+    }
+  }, [activeIsOpen]);
 
   // Toggle chat drawer open/close
   const toggleChat = () => {
@@ -319,7 +351,7 @@ export default function ChatWidget({
         if (prev.some((m) => m.id === message.id)) return prev;
 
         // Play chime sound if message is from someone else and sound is enabled
-        if (message.senderId !== currentUserId && soundEnabledRef.current) {
+        if (message.senderId !== currentUserIdRef.current && soundEnabledRef.current) {
           playNotificationSound();
         }
 
@@ -327,7 +359,7 @@ export default function ChatWidget({
       });
 
       // Increment unread count if chat widget is closed
-      if (!activeIsOpen) {
+      if (!activeIsOpenRef.current) {
         setUnreadCount((count) => count + 1);
       }
     });
@@ -339,7 +371,7 @@ export default function ChatWidget({
         stompClientRef.current.deactivate();
       }
     };
-  }, [targetType, targetId, activeIsOpen, currentUserId]);
+  }, [targetType, targetId]);
 
   // Scroll to bottom on new messages
   useEffect(() => {

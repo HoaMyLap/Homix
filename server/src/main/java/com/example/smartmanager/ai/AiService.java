@@ -4,22 +4,24 @@ import com.example.smartmanager.tasks.TaskEntity;
 import com.example.smartmanager.tasks.TaskRepository;
 import com.example.smartmanager.tasks.TaskLogEntity;
 import com.example.smartmanager.tasks.TaskLogRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AiService {
 
     private final TaskRepository taskRepository;
     private final TaskLogRepository taskLogRepository;
     private final OpenRouterServiceClient openRouterServiceClient;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public String generateDailyProjectSummary(String projectId) {
         return generateDailyProjectSummary(projectId, "vi");
@@ -65,6 +67,29 @@ public class AiService {
                         projectTaskIds,
                         LocalDateTime.now().minusDays(1)
                 );
+
+        long unassignedActiveCount = tasks.stream()
+                .filter(t -> !"DONE".equalsIgnoreCase(t.getStatus()))
+                .filter(t -> t.getAssigneeId() == null)
+                .count();
+        long urgentOpenCount = tasks.stream()
+                .filter(t -> !"DONE".equalsIgnoreCase(t.getStatus()))
+                .filter(t -> "URGENT".equalsIgnoreCase(t.getPriority()))
+                .count();
+        long highOpenCount = tasks.stream()
+                .filter(t -> !"DONE".equalsIgnoreCase(t.getStatus()))
+                .filter(t -> "HIGH".equalsIgnoreCase(t.getPriority()))
+                .count();
+
+        int morningLogs = 0, afternoonLogs = 0, eveningLogs = 0, nightLogs = 0;
+        for (TaskLogEntity logItem : logs) {
+            if (logItem.getCreatedAt() == null) continue;
+            int hour = logItem.getCreatedAt().getHour();
+            if (hour >= 6 && hour < 12) morningLogs++;
+            else if (hour >= 12 && hour < 18) afternoonLogs++;
+            else if (hour >= 18 && hour < 22) eveningLogs++;
+            else nightLogs++;
+        }
 
         // Tạo chuỗi danh sách công việc hiện tại
         StringBuilder tasksBuilder = new StringBuilder();
@@ -136,11 +161,11 @@ public class AiService {
 
             promptSb.append("Section 3. Title: '3. Schedule Risk Audit & Overdue Analysis'\n");
             promptSb.append(String.format("  -> Content: Comprehensive audit on schedule risks with %d overdue tasks and unfinished URGENT/HIGH items. Analyze root causes for delays and identify deadline failure areas.\n", overdueCount));
-            promptSb.append(String.format("  -> Chart: chartType 'radar' (Title: 'RISK LEVEL', Labels: ['Overdue', 'Urgent Backlog', 'Resource Deficit', 'Tech Risk', 'Milestone Delay'], Datasets: [{ 'label': 'Risk Index', 'data': [%d, %d, %d, 2, 1] }])\n\n", overdueCount, urgentCount, (overdueCount > 0 ? 3 : 1)));
+            promptSb.append(String.format("  -> Chart: chartType 'radar' (Title: 'RISK LEVEL', Labels: ['Overdue', 'Urgent Backlog', 'Unassigned', 'High Priority', 'In Progress'], Datasets: [{ 'label': 'Risk Index', 'data': [%d, %d, %d, %d, %d] }])\n\n", overdueCount, urgentOpenCount, unassignedActiveCount, highOpenCount, inProgressCount));
 
             promptSb.append("Section 4. Title: '4. Team Activity & 24h Operational Cadence'\n");
             promptSb.append(String.format("  -> Content: Evaluate team interaction frequency across %d activity logs in the last 24h. Assess status update cadence and proactive collaboration.\n", logs.size()));
-            promptSb.append(String.format("  -> Chart: chartType 'stackedBar' (Title: '24H CADENCE', Labels: ['Morning', 'Afternoon', 'Evening', 'Night'], Datasets: [{ 'label': 'Activities', 'data': [%d, %d, %d, 0] }])\n\n", (int)(logs.size() / 4 + 1), (int)(logs.size() / 2 + 1), (int)(logs.size() / 4)));
+            promptSb.append(String.format("  -> Chart: chartType 'stackedBar' (Title: '24H CADENCE', Labels: ['Morning', 'Afternoon', 'Evening', 'Night'], Datasets: [{ 'label': 'Activities', 'data': [%d, %d, %d, %d] }])\n\n", morningLogs, afternoonLogs, eveningLogs, nightLogs));
 
             promptSb.append("Section 5. Title: '5. Breakthrough Action Plan & Completion Forecast'\n");
             promptSb.append("  -> Content: Formulate a 4-step action plan including resource reallocation, clearing task backlog, expanding QA testing, and forecasting 100% project completion timeframe.\n");
@@ -181,11 +206,11 @@ public class AiService {
 
             promptSb.append("Mục 3. Title: '3. Đánh giá Rủi ro, Điểm nghẽn & Task Quá hạn'\n");
             promptSb.append(String.format("  -> Content: Kiểm toán toàn diện rủi ro tiến độ với %d task quá hạn và các hạng mục URGENT/HIGH chưa hoàn thành. Phân tích nguyên nhân chậm trễ và chỉ ra các khu vực có nguy cơ đổ vỡ deadline.\n", overdueCount));
-            promptSb.append(String.format("  -> Chart: chartType 'radar' (Title: 'MỨC ĐỘ RỦI RO', Labels: ['Quá hạn', 'Khẩn cấp tồn', 'Thiếu nhân lực', 'Rủi ro kĩ thuật', 'Trễ mốc'], Datasets: [{ 'label': 'Chỉ số rủi ro', 'data': [%d, %d, %d, 2, 1] }])\n\n", overdueCount, urgentCount, (overdueCount > 0 ? 3 : 1)));
+            promptSb.append(String.format("  -> Chart: chartType 'radar' (Title: 'MỨC ĐỘ RỦI RO', Labels: ['Quá hạn', 'Khẩn cấp tồn', 'Chưa phân công', 'Ưu tiên cao', 'Đang làm'], Datasets: [{ 'label': 'Chỉ số rủi ro', 'data': [%d, %d, %d, %d, %d] }])\n\n", overdueCount, urgentOpenCount, unassignedActiveCount, highOpenCount, inProgressCount));
 
             promptSb.append("Mục 4. Title: '4. Phân tích Hoạt động Nhóm & Nhịp độ Vận hành 24h'\n");
             promptSb.append(String.format("  -> Content: Phân tích tần suất tương tác của đội ngũ qua %d nhật ký hoạt động trong 24h qua. Đánh giá nhịp độ cập nhật trạng thái, tinh thần chủ động phối hợp giữa các thành viên.\n", logs.size()));
-            promptSb.append(String.format("  -> Chart: chartType 'stackedBar' (Title: 'NHỊP ĐỘ 24H', Labels: ['Sáng', 'Chiều', 'Tối', 'Đêm'], Datasets: [{ 'label': 'Hoạt động', 'data': [%d, %d, %d, 0] }])\n\n", (int)(logs.size() / 4 + 1), (int)(logs.size() / 2 + 1), (int)(logs.size() / 4)));
+            promptSb.append(String.format("  -> Chart: chartType 'stackedBar' (Title: 'NHỊP ĐỘ 24H', Labels: ['Sáng', 'Chiều', 'Tối', 'Đêm'], Datasets: [{ 'label': 'Hoạt động', 'data': [%d, %d, %d, %d] }])\n\n", morningLogs, afternoonLogs, eveningLogs, nightLogs));
 
             promptSb.append("Mục 5. Title: '5. Kế hoạch Bứt phá & Dự báo Hoàn thành Dự án'\n");
             promptSb.append("  -> Content: Xây dựng kế hoạch hành động 4 bước bao gồm: tái phân bổ nguồn lực, giải quyết task tồn đọng, tăng cường kiểm thử nghiệm thu và dự báo thời gian hoàn thiện 100% toàn bộ dự án.\n");
@@ -205,7 +230,26 @@ public class AiService {
             promptSb.append("}");
         }
 
-        return openRouterServiceClient.generateContent(promptSb.toString());
+        String raw = openRouterServiceClient.generateContent(promptSb.toString());
+        return stripJsonMarkdownFences(raw);
+    }
+
+    private String stripJsonMarkdownFences(String raw) {
+        if (raw == null) return "[]";
+        String cleaned = raw.trim();
+        if (cleaned.startsWith("```")) {
+            int firstLineBreak = cleaned.indexOf('\n');
+            int lastBackticks = cleaned.lastIndexOf("```");
+            if (firstLineBreak != -1 && lastBackticks > firstLineBreak) {
+                cleaned = cleaned.substring(firstLineBreak + 1, lastBackticks).trim();
+            }
+        }
+        int arrStart = cleaned.indexOf('[');
+        int arrEnd = cleaned.lastIndexOf(']');
+        if (arrStart != -1 && arrEnd > arrStart) {
+            cleaned = cleaned.substring(arrStart, arrEnd + 1);
+        }
+        return cleaned;
     }
 
     public List<AiSearchResultDto> smartSearchTasks(String projectId, String query) {
@@ -223,17 +267,22 @@ public class AiService {
             return List.of();
         }
 
-        StringBuilder sb = new StringBuilder();
-        for (TaskEntity t : tasks) {
-            sb.append(String.format(
-                    "{\"id\":\"%s\",\"title\":\"%s\",\"description\":\"%s\",\"status\":\"%s\",\"priority\":\"%s\",\"dueDate\":\"%s\"}\n",
-                    t.getId(),
-                    t.getTitle().replace("\"", "'"),
-                    t.getDescription() != null ? t.getDescription().replace("\"", "'") : "",
-                    t.getStatus(),
-                    t.getPriority(),
-                    t.getDueDate() != null ? t.getDueDate() : "None"
-            ));
+        String serializedTasks;
+        try {
+            List<Map<String, Object>> taskPayload = new ArrayList<>();
+            for (TaskEntity t : tasks) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", t.getId().toString());
+                item.put("title", t.getTitle() != null ? t.getTitle() : "");
+                item.put("description", t.getDescription() != null ? t.getDescription() : "");
+                item.put("status", t.getStatus());
+                item.put("priority", t.getPriority());
+                item.put("dueDate", t.getDueDate() != null ? t.getDueDate().toString() : "None");
+                taskPayload.add(item);
+            }
+            serializedTasks = objectMapper.writeValueAsString(taskPayload);
+        } catch (Exception e) {
+            throw new RuntimeException("Không thể chuẩn bị dữ liệu tìm kiếm AI: " + e.getMessage(), e);
         }
 
         boolean isEn = "en".equalsIgnoreCase(lang);
@@ -254,7 +303,7 @@ public class AiService {
                 }
 
                 ONLY return the JSON array, no extra text.
-                """, query, sb.toString()) : String.format("""
+                """, query, serializedTasks) : String.format("""
                 Bạn là hệ thống AI Tìm kiếm Thông minh (Semantic Search) cho ứng dụng quản lý công việc.
                 Người dùng đưa ra câu truy vấn tìm kiếm bằng ngôn ngữ tự nhiên: "%s"
 
@@ -272,35 +321,27 @@ public class AiService {
                 }
 
                 CHỈ trả về mảng JSON, không viết lời mở đầu hay kết luận.
-                """, query, sb.toString());
+                """, query, serializedTasks);
 
         String rawResponse = openRouterServiceClient.generateContent(prompt);
         return parseSearchResults(rawResponse, tasks);
     }
 
     private List<AiSearchResultDto> parseSearchResults(String rawResponse, List<TaskEntity> allTasks) {
-        List<AiSearchResultDto> results = new java.util.ArrayList<>();
+        List<AiSearchResultDto> results = new ArrayList<>();
         if (rawResponse == null || rawResponse.trim().isEmpty()) {
             return results;
         }
 
-        String cleaned = rawResponse.trim();
-        if (cleaned.startsWith("```")) {
-            int firstLineBreak = cleaned.indexOf("\n");
-            int lastBackticks = cleaned.lastIndexOf("```");
-            if (firstLineBreak != -1 && lastBackticks > firstLineBreak) {
-                cleaned = cleaned.substring(firstLineBreak + 1, lastBackticks).trim();
-            }
-        }
+        String cleaned = stripJsonMarkdownFences(rawResponse);
 
         try {
-            com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(cleaned);
+            JsonNode root = objectMapper.readTree(cleaned);
             if (root.isArray()) {
-                java.util.Map<String, TaskEntity> taskMap = allTasks.stream()
+                Map<String, TaskEntity> taskMap = allTasks.stream()
                         .collect(Collectors.toMap(t -> t.getId().toString(), t -> t));
 
-                for (com.fasterxml.jackson.databind.JsonNode node : root) {
+                for (JsonNode node : root) {
                     String taskId = node.path("taskId").asText();
                     double score = node.path("relevanceScore").asDouble(0.85);
                     String reason = node.path("reason").asText("Khớp với yêu cầu tìm kiếm");
@@ -312,7 +353,8 @@ public class AiService {
                 }
             }
         } catch (Exception e) {
-            // Fallback: nếu AI trả về chuỗi thay vì JSON chuẩn
+            log.error("Không thể phân tích JSON kết quả tìm kiếm AI: {}", rawResponse, e);
+            throw new RuntimeException("AI trả về kết quả tìm kiếm không đúng định dạng JSON.");
         }
         return results;
     }

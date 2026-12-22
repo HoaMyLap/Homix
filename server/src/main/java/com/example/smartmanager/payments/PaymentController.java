@@ -1,13 +1,14 @@
 package com.example.smartmanager.payments;
 
 import com.example.smartmanager.auth.UserPrincipal;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 
 @RestController
 @RequestMapping("/api/payments")
@@ -22,24 +23,34 @@ public class PaymentController {
     @PostMapping("/create-order")
     public ResponseEntity<?> createOrder(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @RequestBody Map<String, String> request
+            @RequestBody Map<String, String> request,
+            HttpServletRequest servletRequest
     ) {
         if (userPrincipal == null || userPrincipal.getId() == null) {
             return ResponseEntity.status(401).body(Map.of("error", "Vui lòng đăng nhập để thực hiện thanh toán đơn hàng."));
         }
         String userId = userPrincipal.getId();
 
-        String planType = request.getOrDefault("planType", "PRO");
-        String billingCycle = request.getOrDefault("billingCycle", "annual");
-        String paymentMethod = request.getOrDefault("paymentMethod", "VNPAY");
+        String planType = request.get("planType");
+        if (planType == null || planType.isBlank()) planType = "PRO";
+        String billingCycle = request.get("billingCycle");
+        if (billingCycle == null || billingCycle.isBlank()) billingCycle = "annual";
+        String paymentMethod = request.get("paymentMethod");
+        if (paymentMethod == null || paymentMethod.isBlank()) paymentMethod = "VNPAY";
         String voucherCode = request.get("voucherCode");
+
+        String clientIp = servletRequest.getHeader("X-Real-IP");
+        if (clientIp == null || clientIp.isBlank()) {
+            clientIp = servletRequest.getRemoteAddr();
+        }
 
         PaymentOrderEntity order = paymentService.createOrder(
                 userId,
                 planType,
                 billingCycle,
                 paymentMethod,
-                voucherCode
+                voucherCode,
+                clientIp
         );
 
         return ResponseEntity.ok(order);
@@ -65,11 +76,10 @@ public class PaymentController {
             return ResponseEntity.badRequest().body(Map.of("error", "Thiếu mã đơn hàng thanh toán."));
         }
 
-        // Kiểm tra quyền sở hữu và phương thức thanh toán của đơn hàng trước khi xác nhận hoàn tất
         PaymentOrderEntity existingOrder;
         try {
             existingOrder = paymentService.getOrderById(orderId);
-        } catch (Exception e) {
+        } catch (NoSuchElementException | IllegalArgumentException e) {
             return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
         }
 
@@ -77,18 +87,29 @@ public class PaymentController {
             return ResponseEntity.status(403).body(Map.of("error", "Bạn không có quyền xác nhận đơn hàng của người khác."));
         }
 
-        // Đối với đơn hàng VNPay hoặc khi có tham số VNPay, bắt buộc xác thực chữ ký HMAC-SHA512
-        if ("VNPAY".equalsIgnoreCase(existingOrder.getPaymentMethod()) || request.containsKey("vnp_SecureHash")) {
-            if (!paymentService.verifyVnPayHash(request)) {
-                return ResponseEntity.status(400).body(Map.of("error", "Chữ ký giao dịch VNPay không hợp lệ hoặc bị thiếu."));
+        String method = existingOrder.getPaymentMethod() != null ? existingOrder.getPaymentMethod().toUpperCase() : "";
+        switch (method) {
+            case "VNPAY" -> {
+                try {
+                    paymentService.verifyVnPayOrderCallback(existingOrder, request);
+                } catch (IllegalArgumentException e) {
+                    return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+                }
             }
-            String vnpResponseCode = request.get("vnp_ResponseCode");
-            if (vnpResponseCode != null && !"00".equals(vnpResponseCode)) {
-                return ResponseEntity.status(400).body(Map.of("error", "Giao dịch VNPay chưa hoàn tất (Mã: " + vnpResponseCode + ")."));
+            case "CREDIT_CARD" -> {
+                if (!paymentService.isAllowMockPayment()) {
+                    return ResponseEntity.status(403).body(Map.of("error", "Thanh toán thẻ trực tiếp chưa được kích hoạt trên môi trường sản phẩm."));
+                }
+            }
+            case "PAYPAL" -> {
+                return ResponseEntity.badRequest().body(Map.of("error", "Đơn hàng PayPal phải được xác nhận qua /api/payments/paypal/capture kèm paypalOrderId."));
+            }
+            default -> {
+                return ResponseEntity.badRequest().body(Map.of("error", "Phương thức " + method + " chỉ được xác nhận tự động qua IPN/Webhook hợp lệ."));
             }
         }
 
-        PaymentOrderEntity completed = paymentService.confirmAndCompleteOrder(orderId);
+        PaymentOrderEntity completed = paymentService.confirmAndCompleteOrder(existingOrder.getId().toString());
         return ResponseEntity.ok(completed);
     }
 
@@ -100,7 +121,12 @@ public class PaymentController {
         if (userPrincipal == null) {
             return ResponseEntity.status(401).body(Map.of("error", "Vui lòng đăng nhập."));
         }
-        PaymentOrderEntity order = paymentService.getOrderById(orderId);
+        PaymentOrderEntity order;
+        try {
+            order = paymentService.getOrderById(orderId);
+        } catch (NoSuchElementException | IllegalArgumentException e) {
+            return ResponseEntity.status(404).body(Map.of("error", e.getMessage()));
+        }
         if (!order.getUserId().toString().equals(userPrincipal.getId())) {
             return ResponseEntity.status(403).body(Map.of("error", "Không có quyền truy cập đơn hàng này."));
         }
@@ -122,7 +148,7 @@ public class PaymentController {
         if (userPrincipal == null) {
             return ResponseEntity.status(401).body(Map.of("error", "Vui lòng đăng nhập."));
         }
-        return ResponseEntity.ok(paymentService.getUserOrders(userPrincipal.getId().toString()));
+        return ResponseEntity.ok(paymentService.getUserOrders(userPrincipal.getId()));
     }
 
     @PostMapping("/cancel-subscription")
@@ -145,47 +171,82 @@ public class PaymentController {
             @RequestParam Map<String, String> allParams
     ) {
         Map<String, String> res = new HashMap<>();
-        if (!paymentService.verifyVnPayHash(allParams)) {
+        String txnRef = allParams.get("vnp_TxnRef");
+        if (txnRef == null || txnRef.isBlank()) {
             res.put("status", "FAILED");
-            res.put("message", "Chữ ký bảo mật VNPay không hợp lệ (Invalid HMAC-SHA512 Signature)");
+            res.put("message", "Thiếu mã giao dịch vnp_TxnRef");
             return ResponseEntity.badRequest().body(res);
         }
 
-        String txnRef = allParams.get("vnp_TxnRef");
-        String responseCode = allParams.get("vnp_ResponseCode");
-
-        if ("00".equals(responseCode) && txnRef != null) {
-            paymentService.confirmAndCompleteOrder(txnRef);
+        try {
+            PaymentOrderEntity order = paymentService.getOrderById(txnRef);
+            paymentService.verifyVnPayOrderCallback(order, allParams);
+            paymentService.confirmAndCompleteOrder(order.getId().toString());
             res.put("status", "SUCCESS");
             res.put("message", "Giao dịch VNPay thành công");
-        } else {
+            return ResponseEntity.ok(res);
+        } catch (NoSuchElementException | IllegalArgumentException e) {
             res.put("status", "FAILED");
-            res.put("message", "Giao dịch VNPay thất bại hoặc bị hủy");
+            res.put("message", e.getMessage());
+            return ResponseEntity.badRequest().body(res);
         }
-        return ResponseEntity.ok(res);
     }
 
     @PostMapping("/momo/ipn")
     public ResponseEntity<Map<String, String>> momoIpn(
             @RequestBody Map<String, Object> body
     ) {
-        String orderId = (String) body.get("orderId");
-        Integer resultCode = (Integer) body.get("resultCode");
-        String signature = (String) body.get("signature");
-
         Map<String, String> res = new HashMap<>();
-        if (signature == null || signature.trim().isEmpty()) {
+        if (!paymentService.isMomoConfigured()) {
             res.put("status", "FAILED");
-            res.put("message", "Thiếu chữ ký xác thực MoMo IPN");
+            res.put("message", "Cổng thanh toán MoMo chưa được cấu hình khóa bí mật IPN.");
+            return ResponseEntity.status(501).body(res);
+        }
+
+        if (!paymentService.verifyMomoIpnSignature(body)) {
+            res.put("status", "FAILED");
+            res.put("message", "Chữ ký xác thực MoMo IPN không hợp lệ.");
             return ResponseEntity.badRequest().body(res);
         }
 
-        if (resultCode != null && resultCode == 0 && orderId != null) {
-            paymentService.confirmAndCompleteOrder(orderId);
-            res.put("status", "SUCCESS");
-        } else {
-            res.put("status", "FAILED");
+        String orderId = body.get("orderId") != null ? body.get("orderId").toString() : null;
+        int resultCode = -1;
+        Object rcObj = body.get("resultCode");
+        if (rcObj instanceof Number n) {
+            resultCode = n.intValue();
+        } else if (rcObj != null) {
+            try {
+                resultCode = Integer.parseInt(rcObj.toString());
+            } catch (NumberFormatException ignored) {
+            }
         }
+
+        if (resultCode == 0 && orderId != null && !orderId.isBlank()) {
+            try {
+                PaymentOrderEntity order = paymentService.getOrderById(orderId);
+                if (!"MOMO".equalsIgnoreCase(order.getPaymentMethod())) {
+                    res.put("status", "FAILED");
+                    res.put("message", "Đơn hàng không sử dụng phương thức MoMo.");
+                    return ResponseEntity.badRequest().body(res);
+                }
+                Object amountObj = body.get("amount");
+                if (amountObj != null && !String.valueOf(order.getAmount()).equals(amountObj.toString())) {
+                    res.put("status", "FAILED");
+                    res.put("message", "Số tiền MoMo IPN không khớp.");
+                    return ResponseEntity.badRequest().body(res);
+                }
+                paymentService.confirmAndCompleteOrder(order.getId().toString());
+                res.put("status", "SUCCESS");
+                return ResponseEntity.ok(res);
+            } catch (NoSuchElementException | IllegalArgumentException e) {
+                res.put("status", "FAILED");
+                res.put("message", e.getMessage());
+                return ResponseEntity.badRequest().body(res);
+            }
+        }
+
+        res.put("status", "FAILED");
+        res.put("message", "Giao dịch MoMo không thành công.");
         return ResponseEntity.ok(res);
     }
 
@@ -199,19 +260,36 @@ public class PaymentController {
         }
         String orderId = body.get("orderId");
         String txnId = body.get("transactionId");
-        String ref = orderId != null ? orderId : txnId;
+        String paypalOrderId = body.get("paypalOrderId");
+        String ref = (orderId != null && !orderId.isBlank()) ? orderId : txnId;
 
-        PaymentOrderEntity existingOrder = paymentService.getOrderById(ref);
+        if (ref == null || ref.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "message", "Thiếu mã đơn hàng nội bộ."));
+        }
+        if (paypalOrderId == null || paypalOrderId.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "message", "Thiếu mã giao dịch PayPal (paypalOrderId)."));
+        }
+
+        PaymentOrderEntity existingOrder;
+        try {
+            existingOrder = paymentService.getOrderById(ref);
+        } catch (NoSuchElementException | IllegalArgumentException e) {
+            return ResponseEntity.status(404).body(Map.of("status", "FAILED", "message", e.getMessage()));
+        }
+
         if (!existingOrder.getUserId().toString().equals(userPrincipal.getId())) {
             return ResponseEntity.status(403).body(Map.of("status", "FAILED", "message", "Bạn không có quyền xác nhận đơn hàng của người khác."));
         }
 
-        PaymentOrderEntity completed = paymentService.confirmAndCompleteOrder(ref);
-
-        Map<String, String> res = new HashMap<>();
-        res.put("status", "SUCCESS");
-        res.put("orderId", completed.getId().toString());
-        res.put("message", "Giao dịch PayPal hoàn tất thành công");
-        return ResponseEntity.ok(res);
+        try {
+            PaymentOrderEntity completed = paymentService.captureAndVerifyPayPalOrder(existingOrder.getId().toString(), paypalOrderId);
+            Map<String, String> res = new HashMap<>();
+            res.put("status", "SUCCESS");
+            res.put("orderId", completed.getId().toString());
+            res.put("message", "Giao dịch PayPal hoàn tất thành công");
+            return ResponseEntity.ok(res);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "message", e.getMessage()));
+        }
     }
 }

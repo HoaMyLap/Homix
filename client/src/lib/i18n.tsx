@@ -282,6 +282,7 @@ export const translations = {
     reportBug: 'Báo lỗi hệ thống',
     address: 'Địa chỉ văn phòng',
     hotline: 'Tổng đài hỗ trợ',
+    workHours: 'Giờ làm việc',
     // Workspace & Projects Page
     backToWorkspaceList: 'QUAY LẠI DANH SÁCH WORKSPACE',
     workspaceDetailsTitle: 'Không Gian Làm Việc',
@@ -766,15 +767,14 @@ const LanguageContext = createContext<LanguageContextType>({
 });
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [language, setLanguageState] = useState<Language>(() => {
-    if (typeof window !== 'undefined') {
-      const savedLang = localStorage.getItem('homix_lang') as Language;
-      if (savedLang === 'vi' || savedLang === 'en') {
-        return savedLang;
-      }
+  const [language, setLanguageState] = useState<Language>('vi');
+
+  React.useEffect(() => {
+    const savedLang = localStorage.getItem('homix_lang') as Language | null;
+    if (savedLang === 'vi' || savedLang === 'en') {
+      setLanguageState(savedLang);
     }
-    return 'vi';
-  });
+  }, []);
 
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);

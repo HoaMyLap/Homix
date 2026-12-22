@@ -29,7 +29,7 @@ public class WorkspaceMemberEntity {
     @EmbeddedId
     private WorkspaceMemberId id;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 50)
     private String role = "MEMBER"; // ADMIN, MEMBER, VIEWER
 
     @Column(name = "role_id")

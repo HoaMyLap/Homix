@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Sidebar from '@/components/Sidebar';
 import PublicHeader from '@/components/PublicHeader';
 import { useLanguage } from '@/lib/i18n';
+import { api } from '@/lib/api';
 import { 
   Check, Sparkles, Shield, Zap, ArrowRight, Star, HelpCircle, 
   ChevronDown
@@ -14,13 +15,20 @@ export default function PricingPage() {
   const { t, language } = useLanguage();
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [isLoggedIn] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return !!localStorage.getItem('token');
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [currentPlan, setCurrentPlan] = useState<string | null>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (token) {
+      setIsLoggedIn(true);
+      api.users.me()
+        .then((u) => {
+          if (u?.subscriptionPlan) setCurrentPlan(String(u.subscriptionPlan).toUpperCase());
+        })
+        .catch(() => {});
     }
-    return false;
-  });
-  const [loading] = useState(false);
+  }, []);
 
   const faqs = [
     {
@@ -48,14 +56,6 @@ export default function PricingPage() {
         : 'All data is protected via multi-tier JWT + RBAC security and stored safely on isolated Docker & MinIO S3 Object Storage infrastructure.'
     }
   ];
-
-  if (loading) {
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
 
   const renderPricingContent = () => (
     <>
@@ -146,9 +146,19 @@ export default function PricingPage() {
           </div>
 
           <div className="mt-8">
-            <button type="button" disabled className="w-full py-3 rounded-2xl bg-surface border border-border text-xs font-bold text-muted cursor-not-allowed">
-              {t('currentPlan')}
-            </button>
+            {isLoggedIn && currentPlan === 'FREE' ? (
+              <button type="button" disabled className="w-full py-3 rounded-2xl bg-surface border border-border text-xs font-bold text-muted cursor-not-allowed">
+                {t('currentPlan')}
+              </button>
+            ) : isLoggedIn ? (
+              <Link href="/profile" className="w-full py-3 rounded-2xl bg-surface border border-border text-xs font-bold text-secondary hover:text-heading flex items-center justify-center transition-colors">
+                {language === 'vi' ? 'Quản lý gói trong Hồ sơ' : 'Manage in Profile'}
+              </Link>
+            ) : (
+              <Link href="/register" className="w-full py-3 rounded-2xl bg-surface border border-border text-xs font-bold text-heading hover:border-primary/40 flex items-center justify-center transition-colors">
+                {language === 'vi' ? 'Bắt đầu miễn phí' : 'Get Started Free'}
+              </Link>
+            )}
           </div>
         </div>
 
@@ -203,10 +213,10 @@ export default function PricingPage() {
 
           <div className="mt-8">
             <Link
-              href={`/checkout?plan=PRO&billing=${billingCycle}`}
+              href={isLoggedIn ? `/checkout?plan=PRO&billing=${billingCycle}` : '/login'}
               className="w-full ui-btn-primary py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-primary/25 hover:scale-[1.02] transition-transform"
             >
-              <span>{t('upgradeNow')}</span>
+              <span>{currentPlan === 'PRO' ? (language === 'vi' ? 'Gia hạn gói PRO' : 'Renew PRO') : t('upgradeNow')}</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
@@ -256,10 +266,10 @@ export default function PricingPage() {
 
           <div className="mt-8">
             <Link
-              href={`/checkout?plan=ENTERPRISE&billing=${billingCycle}`}
+              href={isLoggedIn ? `/checkout?plan=ENTERPRISE&billing=${billingCycle}` : '/login'}
               className="w-full ui-btn-secondary py-3 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-hover transition-colors"
             >
-              <span>{t('choosePlan')}</span>
+              <span>{currentPlan === 'ENTERPRISE' ? (language === 'vi' ? 'Gia hạn Enterprise' : 'Renew Enterprise') : t('choosePlan')}</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

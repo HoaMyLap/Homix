@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       # Mount the schema file to initialize database on first start
@@ -32,7 +32,7 @@ services:
     container_name: smart_redis
     restart: "no"
     ports:
-      - "6380:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -52,8 +52,8 @@ services:
     restart: "no"
     command: server /data --console-address ":9001"
     ports:
-      - "9020:9000" # MinIO S3 API Endpoint
-      - "9021:9001" # MinIO Web Console
+      - "127.0.0.1:9020:9000" # MinIO S3 API Endpoint
+      - "127.0.0.1:9021:9001" # MinIO Web Console
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
@@ -108,6 +108,10 @@ services:
       - VNPAY_RETURN_URL=${VNPAY_RETURN_URL}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - APP_CORS_ALLOWED_ORIGINS=${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      - APP_BOOTSTRAP_ADMIN_EMAILS=${APP_BOOTSTRAP_ADMIN_EMAILS:-}
+      - APP_PAYMENT_ALLOW_MOCK=${APP_PAYMENT_ALLOW_MOCK:-true}
+      - MOMO_SECRET_KEY=${MOMO_SECRET_KEY:-}
     volumes:
       - ./server:/app
       - /app/.gradle
@@ -137,6 +141,8 @@ services:
       - NODE_ENV=development
       - NEXT_PUBLIC_API_URL=http://localhost:8000/api
       - NEXT_PUBLIC_WS_URL=http://localhost:8000/ws # SockJS STOMP endpoint
+      - NEXT_PUBLIC_GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - NEXT_PUBLIC_PAYPAL_CLIENT_ID=${PAYPAL_CLIENT_ID:-}
     volumes:
       - ./client:/app
       - /app/node_modules

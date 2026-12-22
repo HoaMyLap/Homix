@@ -47,6 +47,11 @@ function CheckoutContent() {
   const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const paypalRenderedRef = useRef(false);
+  const gatewayReturnHandledRef = useRef<string | null>(null);
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   // Card form state
   const [cardNumber, setCardNumber] = useState('');
@@ -57,15 +62,29 @@ function CheckoutContent() {
   // VNPay / Gateway Return URL Parameters
   const vnpResponseCode = searchParams.get('vnp_ResponseCode');
   const vnpTxnRef = searchParams.get('vnp_TxnRef');
+  const isVnPayReturn = Boolean(vnpResponseCode && vnpTxnRef);
 
-  // Price calculations
+  // Price calculations (synced with backend PaymentService)
   const basePrice = planType === 'ENTERPRISE' 
     ? (billing === 'annual' ? 399000 : 499000)
     : (billing === 'annual' ? 159000 : 199000);
 
   const finalPrice = Math.max(0, Math.round(basePrice * (1 - discount)));
-  const baseUsdPrice = planType === 'ENTERPRISE' ? 19.99 : 7.99;
+  const baseUsdPrice = planType === 'ENTERPRISE'
+    ? (billing === 'annual' ? 19.99 : 24.99)
+    : (billing === 'annual' ? 7.99 : 9.99);
   const finalUsdPrice = Math.max(0.01, Math.round(baseUsdPrice * (1 - discount) * 100) / 100);
+
+  const activeOrderRef = useRef<PaymentOrder | null>(null);
+  const finalUsdPriceRef = useRef<number>(finalUsdPrice);
+  useEffect(() => {
+    activeOrderRef.current = activeOrder;
+  }, [activeOrder]);
+  useEffect(() => {
+    finalUsdPriceRef.current = finalUsdPrice;
+  }, [finalUsdPrice]);
+
+  const paypalClientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID || '';
 
   const handleCreateOrder = useCallback(async () => {
     setIsCreatingOrder(true);
@@ -79,6 +98,7 @@ function CheckoutContent() {
       setActiveOrder(order);
     } catch (err: unknown) {
       console.error('Lỗi tạo đơn hàng thanh toán:', err);
+      setPaymentError(err instanceof Error ? err.message : 'Không thể tạo đơn hàng thanh toán.');
     } finally {
       setIsCreatingOrder(false);
     }
@@ -86,55 +106,64 @@ function CheckoutContent() {
 
   // Auto detect Gateway Redirect Return Callback (VNPay)
   useEffect(() => {
+    if (!vnpResponseCode || !vnpTxnRef) return;
+    const returnKey = `${vnpTxnRef}:${vnpResponseCode}`;
+    if (gatewayReturnHandledRef.current === returnKey) return;
+    gatewayReturnHandledRef.current = returnKey;
+
     const handleGatewayReturn = async () => {
-      if (vnpResponseCode && vnpTxnRef) {
-        setIsProcessing(true);
-        try {
-          if (vnpResponseCode === '00') {
-            const vnpPayload: Record<string, string> = { transactionId: vnpTxnRef };
-            searchParams.forEach((value, key) => {
-              if (key.startsWith('vnp_')) {
-                vnpPayload[key] = value;
-              }
-            });
-            const completed = await api.payments.confirmPayment(vnpPayload);
-            setActiveOrder(completed);
-            setPaymentSuccess(true);
-            setPaymentError(null);
-          } else {
-            setPaymentError(
-              language === 'vi'
-                ? `Giao dịch VNPay không thành công hoặc bị hủy (Mã lỗi: ${vnpResponseCode}). Vui lòng thử lại.`
-                : `VNPay transaction failed or cancelled (Code: ${vnpResponseCode}).`
-            );
-          }
-        } catch (err: unknown) {
-          console.error('Lỗi kiểm tra VNPay callback:', err);
-          setPaymentError(err instanceof Error ? err.message : (language === 'vi' ? 'Không thể xác minh giao dịch VNPay.' : 'Failed to verify VNPay transaction.'));
-        } finally {
-          setIsProcessing(false);
+      setIsProcessing(true);
+      try {
+        if (vnpResponseCode === '00') {
+          const vnpPayload: Record<string, string> = { transactionId: vnpTxnRef };
+          searchParams.forEach((value, key) => {
+            if (key.startsWith('vnp_')) {
+              vnpPayload[key] = value;
+            }
+          });
+          const completed = await api.payments.confirmPayment(vnpPayload);
+          setActiveOrder(completed);
+          setPaymentSuccess(true);
+          setPaymentError(null);
+        } else {
+          setPaymentError(
+            languageRef.current === 'vi'
+              ? `Giao dịch VNPay không thành công hoặc bị hủy (Mã lỗi: ${vnpResponseCode}). Vui lòng thử lại.`
+              : `VNPay transaction failed or cancelled (Code: ${vnpResponseCode}).`
+          );
         }
+      } catch (err: unknown) {
+        console.error('Lỗi kiểm tra VNPay callback:', err);
+        setPaymentError(
+          err instanceof Error
+            ? err.message
+            : languageRef.current === 'vi'
+              ? 'Không thể xác minh giao dịch VNPay.'
+              : 'Failed to verify VNPay transaction.'
+        );
+      } finally {
+        setIsProcessing(false);
       }
     };
 
     handleGatewayReturn();
-  }, [vnpResponseCode, vnpTxnRef, language, searchParams]);
+  }, [vnpResponseCode, vnpTxnRef, searchParams]);
 
-  // Auto Create Order on paymentMethod or Voucher change
+  // Auto Create Order on paymentMethod or Voucher change (skip on initial VNPay return callback)
   useEffect(() => {
+    if (isVnPayReturn) return;
     handleCreateOrder();
-  }, [handleCreateOrder]);
+  }, [handleCreateOrder, isVnPayReturn]);
 
   // PayPal Smart Buttons SDK Loader & Renderer
   useEffect(() => {
-    if (paymentMethod !== 'PAYPAL' || !activeOrder) {
+    if (paymentMethod !== 'PAYPAL' || !activeOrder || !paypalClientId) {
       paypalRenderedRef.current = false;
       return;
     }
 
     if (paypalRenderedRef.current) return;
 
-    const clientId = 'AULIBK_ava0E1QxLYbRUHI-PkmzzAtCkgKUfBa8O-6MRh2ukhB_Rp4n6Zbl86cXNATk-p6pvC2POzZ7Y';
     const scriptId = 'paypal-js-sdk-script';
 
     const getPayPalGlobal = () =>
@@ -165,7 +194,7 @@ function CheckoutContent() {
             label: 'paypal'
           },
           createOrder: (_data: unknown, actions: PayPalActions) => {
-            const usdVal = finalUsdPrice.toFixed(2);
+            const usdVal = finalUsdPriceRef.current.toFixed(2);
             return actions.order.create({
               purchase_units: [{
                 amount: {
@@ -176,19 +205,42 @@ function CheckoutContent() {
               }]
             });
           },
-          onApprove: async (_data: unknown, actions: PayPalActions) => {
+          onApprove: async (data: { orderID?: string }) => {
+            const currentOrder = activeOrderRef.current;
+            if (!currentOrder || !data?.orderID) {
+              setPaymentError(
+                languageRef.current === 'vi'
+                  ? 'Không tìm thấy mã giao dịch PayPal để xác thực.'
+                  : 'Missing PayPal order ID for verification.'
+              );
+              return;
+            }
+            setIsProcessing(true);
+            setPaymentError(null);
             try {
-              await actions.order.capture();
-              if (activeOrder) {
-                await api.payments.confirmPayment({ orderId: activeOrder.id });
-              }
+              const completed = await api.payments.capturePaypal(currentOrder.id, data.orderID);
+              setActiveOrder(completed);
               setPaymentSuccess(true);
-            } catch (e) {
-              console.error('PayPal capture error:', e);
+            } catch (err: unknown) {
+              console.error('PayPal capture error:', err);
+              setPaymentError(
+                err instanceof Error
+                  ? err.message
+                  : languageRef.current === 'vi'
+                    ? 'Xác thực thanh toán PayPal thất bại.'
+                    : 'Failed to capture and verify PayPal payment.'
+              );
+            } finally {
+              setIsProcessing(false);
             }
           },
           onError: (err: unknown) => {
             console.warn('PayPal Smart Button notice:', err);
+            setPaymentError(
+              languageRef.current === 'vi'
+                ? 'Đã có lỗi xảy ra với cổng thanh toán PayPal. Vui lòng thử lại.'
+                : 'An error occurred with PayPal checkout. Please try again.'
+            );
           }
         }).render('#paypal-button-container').catch((err: unknown) => {
           console.warn('Handled PayPal render exception:', err);
@@ -207,7 +259,7 @@ function CheckoutContent() {
     if (!existingScript) {
       const script = document.createElement('script');
       script.id = scriptId;
-      script.src = `https://www.paypal.com/sdk/js?client-id=${clientId}&currency=USD`;
+      script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(paypalClientId)}&currency=USD`;
       script.async = true;
       script.onload = () => {
         setTimeout(renderPayPalButtons, 300);
@@ -216,7 +268,7 @@ function CheckoutContent() {
     } else {
       setTimeout(renderPayPalButtons, 300);
     }
-  }, [paymentMethod, activeOrder, planType, billing, finalUsdPrice]);
+  }, [paymentMethod, activeOrder, planType, billing, paypalClientId]);
 
   // Auto Polling Transaction Verification (Tự động check giao dịch mỗi 3s)
   useEffect(() => {
@@ -388,11 +440,11 @@ function CheckoutContent() {
                         {language === 'vi' ? 'CÔNG TY CỔ PHẦN HOMIX ECOSYSTEM' : 'HOMIX ECOSYSTEM JOINT STOCK COMPANY'}
                       </strong>
                     </div>
-                    {paymentMethod === 'PAYPAL' && (
+                    {paymentMethod === 'PAYPAL' && paypalClientId && (
                       <div className="flex justify-between py-1 border-b border-border-subtle">
                         <span>PayPal Client ID:</span>
-                        <span className="font-mono text-[10px] text-indigo-400 font-bold truncate max-w-[200px]" title="AULIBK_ava0E1QxLYbRUHI-PkmzzAtCkgKUfBa8O-6MRh2ukhB_Rp4n6Zbl86cXNATk-p6pvC2POzZ7Y">
-                          AULIBK_ava0E...pOzZ7Y
+                        <span className="font-mono text-[10px] text-indigo-400 font-bold truncate max-w-[200px]">
+                          {paypalClientId.slice(0, 12)}...{paypalClientId.slice(-6)}
                         </span>
                       </div>
                     )}
@@ -436,12 +488,19 @@ function CheckoutContent() {
                   <div className="flex items-center justify-between font-bold text-xs text-indigo-400 border-b border-indigo-500/20 pb-2">
                     <span>{language === 'vi' ? 'Thanh toán trực tiếp bằng nút PayPal chính thức:' : 'Direct Payment via Official PayPal Buttons:'}</span>
                     <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                      PayPal SDK Active
+                      {paypalClientId ? 'PayPal SDK Active' : 'PayPal Unconfigured'}
                     </span>
                   </div>
 
-                  {/* PayPal Yellow Button Container */}
-                  <div id="paypal-button-container" className="w-full min-h-[120px] relative z-10"></div>
+                  {paypalClientId ? (
+                    <div id="paypal-button-container" className="w-full min-h-[120px] relative z-10"></div>
+                  ) : (
+                    <p className="text-xs text-amber-400">
+                      {language === 'vi'
+                        ? 'PayPal chưa được cấu hình (thiếu NEXT_PUBLIC_PAYPAL_CLIENT_ID). Vui lòng chọn VNPay.'
+                        : 'PayPal is not configured (missing NEXT_PUBLIC_PAYPAL_CLIENT_ID). Please select VNPay.'}
+                    </p>
+                  )}
                 </div>
               )}
 

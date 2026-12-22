@@ -74,8 +74,12 @@ class SecurityServiceTest {
     }
 
     @Test
-    @DisplayName("1. Phân quyền cá nhân (Member Override) cho phép hoặc từ chối ưu tiên cao nhất")
+    @DisplayName("1. Phân quyền cá nhân (Member Override) áp dụng cho thành viên đang hoạt động")
     void testDirectMemberPermissionOverride() {
+        WorkspaceMemberId memberId = new WorkspaceMemberId(workspaceId, userId);
+        when(workspaceMemberRepository.findById(memberId))
+                .thenReturn(Optional.of(new WorkspaceMemberEntity(memberId, "MEMBER", LocalDateTime.now())));
+
         WorkspaceMemberPermissionId allowId = new WorkspaceMemberPermissionId(workspaceId, userId, "PROJECT_DELETE");
         when(memberPermissionRepository.findById(allowId))
                 .thenReturn(Optional.of(new WorkspaceMemberPermissionEntity(allowId, true)));
@@ -87,6 +91,16 @@ class SecurityServiceTest {
                 .thenReturn(Optional.of(new WorkspaceMemberPermissionEntity(denyId, false)));
 
         assertFalse(securityService.hasPermission(workspaceId, userId, "TASK_CREATE"));
+    }
+
+    @Test
+    @DisplayName("1b. Thành viên đã bị xóa khỏi Workspace KHÔNG giữ lại quyền từ override mồ côi")
+    void testRemovedMemberWithOrphanOverrideIsDenied() {
+        WorkspaceMemberId memberId = new WorkspaceMemberId(workspaceId, userId);
+        when(workspaceMemberRepository.findById(memberId)).thenReturn(Optional.empty());
+
+        assertFalse(securityService.hasPermission(workspaceId, userId, "WORKSPACE_VIEW"));
+        assertFalse(securityService.hasPermission(workspaceId, userId, "PROJECT_DELETE"));
     }
 
     @Test
@@ -169,5 +183,43 @@ class SecurityServiceTest {
         assertTrue(securityService.hasProjectRole(projectId.toString(), "VIEWER"));
         assertTrue(securityService.hasProjectRole(projectId.toString(), "MEMBER"));
         assertFalse(securityService.hasProjectRole(projectId.toString(), "ADMIN"));
+    }
+
+    @Test
+    @DisplayName("6. Workspace VIEWER không thể truy cập dự án không có tên trong project_members")
+    void testWorkspaceViewerIsolatedFromOtherProjects() {
+        ProjectEntity otherProject = new ProjectEntity();
+        otherProject.setId(projectId);
+        otherProject.setWorkspaceId(workspaceId);
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(otherProject));
+
+        WorkspaceMemberId wsMemberId = new WorkspaceMemberId(workspaceId, userId);
+        when(workspaceMemberRepository.findById(wsMemberId))
+                .thenReturn(Optional.of(new WorkspaceMemberEntity(wsMemberId, "VIEWER", LocalDateTime.now())));
+        when(projectMemberRepository.findById(new ProjectMemberId(projectId, userId)))
+                .thenReturn(Optional.empty());
+
+        assertFalse(securityService.hasProjectRoleForUser(projectId, userId, "VIEWER"));
+        assertFalse(securityService.hasProjectRoleForUser(projectId, userId, "MEMBER"));
+        assertFalse(securityService.hasProjectRoleForUser(projectId, userId, "ADMIN"));
+    }
+
+    @Test
+    @DisplayName("7. Workspace MEMBER ngoài project_members KHÔNG bị leo thang thành Project ADMIN")
+    void testWorkspaceMemberFallbackDoesNotGrantProjectAdmin() {
+        ProjectEntity project = new ProjectEntity();
+        project.setId(projectId);
+        project.setWorkspaceId(workspaceId);
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+
+        WorkspaceMemberId wsMemberId = new WorkspaceMemberId(workspaceId, userId);
+        when(workspaceMemberRepository.findById(wsMemberId))
+                .thenReturn(Optional.of(new WorkspaceMemberEntity(wsMemberId, "MEMBER", LocalDateTime.now())));
+        when(projectMemberRepository.findById(new ProjectMemberId(projectId, userId)))
+                .thenReturn(Optional.empty());
+
+        assertTrue(securityService.hasProjectRoleForUser(projectId, userId, "VIEWER"));
+        assertTrue(securityService.hasProjectRoleForUser(projectId, userId, "MEMBER"));
+        assertFalse(securityService.hasProjectRoleForUser(projectId, userId, "ADMIN"));
     }
 }

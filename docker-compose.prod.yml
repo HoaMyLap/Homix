@@ -85,6 +85,7 @@ services:
       - TZ=Asia/Ho_Chi_Minh
       - SERVER_PORT=8080
       - SPRING_PROFILES_ACTIVE=prod
+      - SPRING_JPA_HIBERNATE_DDL_AUTO=validate
       - SPRING_JPA_SHOW_SQL=false
       - LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY=INFO
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${POSTGRES_DB}
@@ -120,6 +121,11 @@ services:
       - VNPAY_RETURN_URL=${PUBLIC_URL:-https://homix.kamy.space}/checkout
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - APP_CORS_ALLOWED_ORIGINS=${APP_CORS_ALLOWED_ORIGINS:-${PUBLIC_URL:-https://homix.kamy.space}}
+      - APP_BOOTSTRAP_ADMIN_EMAILS=${APP_BOOTSTRAP_ADMIN_EMAILS:-}
+      - APP_PAYMENT_ALLOW_MOCK=false
+      - APP_SECURITY_BLACKLIST_FAIL_CLOSED=true
+      - MOMO_SECRET_KEY=${MOMO_SECRET_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -140,12 +146,16 @@ services:
       args:
         NEXT_PUBLIC_API_URL: /api
         NEXT_PUBLIC_WS_URL: /ws
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        NEXT_PUBLIC_PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
     container_name: homix_frontend
     restart: unless-stopped
     environment:
       - NODE_ENV=production
       - NEXT_PUBLIC_API_URL=/api
       - NEXT_PUBLIC_WS_URL=/ws
+      - NEXT_PUBLIC_GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - NEXT_PUBLIC_PAYPAL_CLIENT_ID=${PAYPAL_CLIENT_ID:-}
     depends_on:
       - backend
     networks:

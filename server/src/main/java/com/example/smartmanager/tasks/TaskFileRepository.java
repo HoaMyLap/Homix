@@ -9,4 +9,5 @@ import java.util.UUID;
 public interface TaskFileRepository extends JpaRepository<TaskFileEntity, UUID> {
     List<TaskFileEntity> findByTaskIdOrderByUploadedAtDesc(UUID taskId);
     List<TaskFileEntity> findByTaskIdInOrderByUploadedAtDesc(java.util.Collection<UUID> taskIds);
+    List<TaskFileEntity> findByUrlContaining(String objectKey);
 }

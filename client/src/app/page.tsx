@@ -50,15 +50,21 @@ export default function WorkspacesPage() {
   const [modalLoading, setModalLoading] = useState(false);
   const [modalError, setModalError] = useState('');
 
+  const [loadError, setLoadError] = useState('');
+
   const loadWorkspaces = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError('');
       const data = await api.workspaces.list();
       setWorkspaces(data || []);
     } catch (err) {
       console.error(err);
-      localStorage.clear();
-      setIsLoggedIn(false);
+      if (!localStorage.getItem('token')) {
+        setIsLoggedIn(false);
+      } else {
+        setLoadError(err instanceof Error ? err.message : 'Không thể tải danh sách không gian làm việc.');
+      }
     } finally {
       setLoading(false);
     }
@@ -384,6 +390,19 @@ export default function WorkspacesPage() {
               </div>
             )}
           </div>
+
+          {loadError && (
+            <div className="mb-6 p-4 rounded-2xl bg-error/10 border border-error/30 text-error text-xs flex items-center justify-between gap-4">
+              <span>{loadError}</span>
+              <button
+                type="button"
+                onClick={loadWorkspaces}
+                className="px-3 py-1.5 rounded-lg bg-error text-white font-semibold shrink-0 hover:opacity-90 transition-opacity cursor-pointer border-0"
+              >
+                {language === 'vi' ? 'Thử lại' : 'Retry'}
+              </button>
+            </div>
+          )}
 
           {workspaces.length === 0 ? (
             <div className="glass rounded-3xl p-12 text-center border border-border max-w-md mx-auto mt-12 shadow-xl">

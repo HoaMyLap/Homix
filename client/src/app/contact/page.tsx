@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import PublicHeader from '@/components/PublicHeader';
 import { useLanguage } from '@/lib/i18n';
@@ -15,13 +15,11 @@ import {
 export default function ContactPage() {
   const { t, language } = useLanguage();
 
-  const [isLoggedIn] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return !!localStorage.getItem('token');
-    }
-    return false;
-  });
-  const [loading] = useState(false);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  useEffect(() => {
+    setIsLoggedIn(!!localStorage.getItem('token'));
+  }, []);
 
   const [fullname, setFullname] = useState('');
   const [email, setEmail] = useState('');
@@ -75,14 +73,6 @@ export default function ContactPage() {
     { id: 'Góp ý tính năng', label: t('feedback'), icon: MessageSquare, color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10' },
     { id: 'Báo lỗi hệ thống', label: t('reportBug'), icon: HelpCircle, color: 'text-rose-400 border-rose-500/30 bg-rose-500/10' },
   ];
-
-  if (loading) {
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-background">
-        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
 
   const renderContactContent = () => (
     <main className="max-w-7xl mx-auto px-6 py-12 w-full space-y-16">
@@ -228,7 +218,7 @@ export default function ContactPage() {
           <div className="glass p-6 rounded-3xl border border-primary/30 bg-primary/5 shadow-xl flex items-center justify-between">
             <div className="space-y-1">
               <h4 className="text-sm font-bold text-heading">{language === 'vi' ? 'Bạn cần trao đổi trực tiếp?' : 'Need a direct call?'}</h4>
-              <p className="text-xs text-secondary">{language === 'vi' ? 'Gọi ngay Hotline hotline chăm sóc khách hàng' : 'Call our customer care hotline'}</p>
+              <p className="text-xs text-secondary">{language === 'vi' ? 'Gọi ngay Hotline chăm sóc khách hàng' : 'Call our customer care hotline'}</p>
             </div>
             <a
               href="tel:0901234567"

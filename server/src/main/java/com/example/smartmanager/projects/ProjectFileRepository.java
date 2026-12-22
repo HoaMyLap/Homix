@@ -13,4 +13,5 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFileEntity, 
     List<ProjectFileEntity> findByProjectIdAndFolderIdIsNullOrderByUploadedAtDesc(UUID projectId);
     List<ProjectFileEntity> findByFolderId(UUID folderId);
     void deleteByFolderId(UUID folderId);
+    List<ProjectFileEntity> findByUrlContaining(String objectKey);
 }

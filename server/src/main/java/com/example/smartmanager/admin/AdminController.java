@@ -50,8 +50,21 @@ public class AdminController {
             @RequestBody Map<String, Object> body,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
         checkSystemAdmin(userPrincipal);
-        String plan = (String) body.getOrDefault("plan", "FREE");
-        Integer days = body.get("days") != null ? Integer.parseInt(body.get("days").toString()) : 365;
+        Object planObj = body != null ? body.get("plan") : null;
+        String plan = (planObj != null && !planObj.toString().isBlank()) ? planObj.toString().trim() : "FREE";
+
+        Integer days = 365;
+        Object daysObj = body != null ? body.get("days") : null;
+        if (daysObj != null && !daysObj.toString().isBlank()) {
+            try {
+                days = Integer.parseInt(daysObj.toString().trim());
+                if (days <= 0) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Số ngày hiệu lực phải lớn hơn 0"));
+                }
+            } catch (NumberFormatException e) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Số ngày hiệu lực không hợp lệ"));
+            }
+        }
 
         UserEntity updated = adminService.updateUserPlan(userId, plan, days);
         return ResponseEntity.ok(Map.of(
@@ -67,7 +80,13 @@ public class AdminController {
             @RequestBody Map<String, String> body,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
         checkSystemAdmin(userPrincipal);
-        String role = body.getOrDefault("systemRole", "USER");
+        String role = (body != null && body.get("systemRole") != null && !body.get("systemRole").isBlank())
+                ? body.get("systemRole").trim()
+                : "USER";
+
+        if (userId.equals(userPrincipal.getId()) && !"ADMIN".equalsIgnoreCase(role)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Không thể tự hạ quyền Admin hệ thống của chính mình."));
+        }
 
         UserEntity updated = adminService.updateUserSystemRole(userId, role);
         return ResponseEntity.ok(Map.of(

@@ -3,9 +3,13 @@ package com.example.smartmanager.workspaces;
 import lombok.RequiredArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.*;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -13,7 +17,10 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/api/workspaces/{workspaceId}")
 @RequiredArgsConstructor
+@Slf4j
 public class WorkspaceRoleController {
+
+    private static final Set<String> VALID_BASE_ROLES = Set.of("ADMIN", "MEMBER", "VIEWER");
 
     private final WorkspaceRoleRepository roleRepository;
     private final WorkspaceRolePermissionRepository rolePermissionRepository;
@@ -22,6 +29,7 @@ public class WorkspaceRoleController {
     private final WorkspaceRepository workspaceRepository;
     private final com.example.smartmanager.projects.ProjectRepository projectRepository;
     private final com.example.smartmanager.projects.ProjectMemberRepository projectMemberRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Data
     @NoArgsConstructor
@@ -126,14 +134,19 @@ public class WorkspaceRoleController {
         role.setDescription(req.getDescription() != null ? req.getDescription().trim() : "");
         roleRepository.save(role);
 
-        // Refresh permissions
+        // Refresh permissions (flush delete before re-inserting composite PKs)
         rolePermissionRepository.deleteByIdRoleId(rId);
+        rolePermissionRepository.flush();
         if (req.getPermissions() != null) {
+            Set<String> uniquePerms = new LinkedHashSet<>();
             for (String p : req.getPermissions()) {
                 if (p != null && !p.isBlank()) {
-                    WorkspaceRolePermissionId id = new WorkspaceRolePermissionId(role.getId(), p.trim());
-                    rolePermissionRepository.save(new WorkspaceRolePermissionEntity(id));
+                    uniquePerms.add(p.trim());
                 }
+            }
+            for (String p : uniquePerms) {
+                WorkspaceRolePermissionId id = new WorkspaceRolePermissionId(role.getId(), p);
+                rolePermissionRepository.save(new WorkspaceRolePermissionEntity(id));
             }
         }
 
@@ -196,14 +209,27 @@ public class WorkspaceRoleController {
         UUID wsId = UUID.fromString(workspaceId);
         UUID uId = UUID.fromString(userId);
 
+        WorkspaceEntity ws = workspaceRepository.findById(wsId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy không gian làm việc"));
+        if (ws.getOwnerId() != null && ws.getOwnerId().equals(uId)) {
+            throw new IllegalArgumentException("Không thể chỉnh sửa giới hạn quyền của Chủ sở hữu (Owner) không gian làm việc");
+        }
+        if (!workspaceMemberRepository.existsById(new WorkspaceMemberId(wsId, uId))) {
+            throw new IllegalArgumentException("Người dùng không phải là thành viên của Workspace này");
+        }
+
         memberPermissionRepository.deleteByIdWorkspaceIdAndIdUserId(wsId, uId);
+        memberPermissionRepository.flush();
         if (req != null) {
+            Map<String, Boolean> uniqueOverrides = new LinkedHashMap<>();
             for (PermissionOverrideDto dto : req) {
                 if (dto.getPermission() != null && !dto.getPermission().isBlank()) {
-                    WorkspaceMemberPermissionId id = new WorkspaceMemberPermissionId(wsId, uId, dto.getPermission().trim());
-                    WorkspaceMemberPermissionEntity entity = new WorkspaceMemberPermissionEntity(id, dto.isAllowed());
-                    memberPermissionRepository.save(entity);
+                    uniqueOverrides.put(dto.getPermission().trim(), dto.isAllowed());
                 }
+            }
+            for (Map.Entry<String, Boolean> entry : uniqueOverrides.entrySet()) {
+                WorkspaceMemberPermissionId id = new WorkspaceMemberPermissionId(wsId, uId, entry.getKey());
+                memberPermissionRepository.save(new WorkspaceMemberPermissionEntity(id, entry.getValue()));
             }
         }
 
@@ -220,10 +246,18 @@ public class WorkspaceRoleController {
         UUID wsId = UUID.fromString(workspaceId);
         UUID uId = UUID.fromString(userId);
 
+        String normalizedRole = null;
+        if (req.getRole() != null && !req.getRole().isBlank()) {
+            normalizedRole = req.getRole().trim().toUpperCase(Locale.ROOT);
+            if (!VALID_BASE_ROLES.contains(normalizedRole)) {
+                throw new IllegalArgumentException("Vai trò không hợp lệ. Chỉ chấp nhận ADMIN, MEMBER hoặc VIEWER.");
+            }
+        }
+
         WorkspaceEntity ws = workspaceRepository.findById(wsId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy không gian làm việc"));
         if (ws.getOwnerId() != null && ws.getOwnerId().equals(uId)) {
-            boolean isDemoted = (req.getRole() != null && !"ADMIN".equalsIgnoreCase(req.getRole().trim()))
+            boolean isDemoted = (normalizedRole != null && !"ADMIN".equals(normalizedRole))
                     || (req.getRoleId() != null && !req.getRoleId().isBlank());
             if (isDemoted) {
                 throw new IllegalArgumentException("Không thể hạ quyền của Chủ sở hữu (Owner) không gian làm việc");
@@ -233,10 +267,12 @@ public class WorkspaceRoleController {
         WorkspaceMemberEntity member = workspaceMemberRepository.findById(new WorkspaceMemberId(wsId, uId))
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thành viên trong Workspace"));
 
-        if (req.getRole() != null && !req.getRole().isBlank()) {
-            member.setRole(req.getRole().trim());
+        if (normalizedRole != null) {
+            member.setRole(normalizedRole);
         }
-        
+
+        String customRoleName = null;
+        String customRoleIdStr = null;
         if (req.getRoleId() != null && !req.getRoleId().isBlank()) {
             UUID customRoleId = UUID.fromString(req.getRoleId().trim());
             WorkspaceRoleEntity customRole = roleRepository.findById(customRoleId)
@@ -245,16 +281,17 @@ public class WorkspaceRoleController {
                 throw new IllegalArgumentException("Vai trò tùy chỉnh không thuộc Workspace này");
             }
             member.setRoleId(customRoleId);
+            customRoleIdStr = customRoleId.toString();
+            customRoleName = customRole.getName();
         } else {
             member.setRoleId(null);
         }
 
         workspaceMemberRepository.save(member);
 
-        // Đồng bộ vai trò cơ sở xuống các dự án thuộc Workspace
-        if (req.getRole() != null && !req.getRole().isBlank()) {
-            String newBaseRole = req.getRole().trim();
-            List<com.example.smartmanager.projects.ProjectEntity> projects = projectRepository.findByWorkspaceId(wsId);
+        List<com.example.smartmanager.projects.ProjectEntity> projects = projectRepository.findByWorkspaceId(wsId);
+        if (normalizedRole != null) {
+            final String newBaseRole = normalizedRole;
             for (com.example.smartmanager.projects.ProjectEntity p : projects) {
                 projectMemberRepository.findById(new com.example.smartmanager.projects.ProjectMemberId(p.getId(), uId))
                         .ifPresent(pm -> {
@@ -262,6 +299,43 @@ public class WorkspaceRoleController {
                             projectMemberRepository.save(pm);
                         });
             }
+        }
+
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("userId", userId);
+        payload.put("role", member.getRole());
+        payload.put("roleId", customRoleIdStr);
+        payload.put("customRoleName", customRoleName);
+
+        List<String> projectIds = projects.stream().map(p -> p.getId().toString()).toList();
+        Runnable broadcast = () -> {
+            try {
+                Map<String, Object> wsMsg = new HashMap<>();
+                wsMsg.put("action", "UPDATE_MEMBER");
+                wsMsg.put("workspaceId", workspaceId);
+                wsMsg.put("payload", payload);
+                messagingTemplate.convertAndSend("/topic/workspaces/" + workspaceId, wsMsg);
+
+                for (String pId : projectIds) {
+                    Map<String, Object> pMsg = new HashMap<>();
+                    pMsg.put("action", "UPDATE_MEMBER");
+                    pMsg.put("projectId", pId);
+                    pMsg.put("payload", payload);
+                    messagingTemplate.convertAndSend("/topic/projects/" + pId, pMsg);
+                }
+            } catch (Exception e) {
+                log.warn("Failed to broadcast UPDATE_MEMBER: {}", e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    broadcast.run();
+                }
+            });
+        } else {
+            broadcast.run();
         }
 
         return ResponseEntity.ok(Map.of("message", "Cập nhật vai trò thành công"));

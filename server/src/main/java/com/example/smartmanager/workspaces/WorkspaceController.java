@@ -58,7 +58,7 @@ public class WorkspaceController {
     }
 
     @DeleteMapping("/{id}/members/{userId}")
-    @PreAuthorize("@securityService.hasWorkspaceRole(#workspaceId, 'ADMIN')")
+    @PreAuthorize("@securityService.hasWorkspacePermission(#workspaceId, 'WORKSPACE_MEMBER_REMOVE')")
     public ResponseEntity<?> removeMember(
             @PathVariable("id") String workspaceId,
             @PathVariable("userId") String userId) {
@@ -173,7 +173,7 @@ public class WorkspaceController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("@securityService.hasWorkspaceRole(#workspaceId, 'ADMIN')")
+    @PreAuthorize("@securityService.hasWorkspacePermission(#workspaceId, 'WORKSPACE_DELETE')")
     public ResponseEntity<?> deleteWorkspace(
             @PathVariable("id") String workspaceId,
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
