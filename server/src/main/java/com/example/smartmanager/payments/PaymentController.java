@@ -158,8 +158,13 @@ public class PaymentController {
         if (userPrincipal == null) {
             return ResponseEntity.status(401).body(Map.of("error", "Vui lòng đăng nhập để thực hiện thao tác này."));
         }
-        paymentService.cancelSubscription(userPrincipal.getId());
-        return ResponseEntity.ok(Map.of("message", "Đã hủy gói dịch vụ thành công"));
+        var updated = paymentService.cancelSubscription(userPrincipal.getId());
+        Map<String, Object> response = new HashMap<>();
+        response.put("message", "Đã hủy tự động gia hạn gói dịch vụ thành công. Gói hiện tại vẫn tiếp tục sử dụng đến hết hạn.");
+        response.put("subscriptionPlan", updated.getSubscriptionPlan());
+        response.put("subscriptionExpiresAt", updated.getSubscriptionExpiresAt() != null ? updated.getSubscriptionExpiresAt().toString() : "");
+        response.put("subscriptionAutoRenew", Boolean.TRUE.equals(updated.getSubscriptionAutoRenew()));
+        return ResponseEntity.ok(response);
     }
 
     // =========================================================================
@@ -256,7 +261,7 @@ public class PaymentController {
             @RequestBody Map<String, String> body
     ) {
         if (userPrincipal == null) {
-            return ResponseEntity.status(401).body(Map.of("status", "FAILED", "message", "Vui lòng đăng nhập."));
+            return ResponseEntity.status(401).body(Map.of("status", "FAILED", "error", "Vui lòng đăng nhập.", "message", "Vui lòng đăng nhập."));
         }
         String orderId = body.get("orderId");
         String txnId = body.get("transactionId");
@@ -264,32 +269,36 @@ public class PaymentController {
         String ref = (orderId != null && !orderId.isBlank()) ? orderId : txnId;
 
         if (ref == null || ref.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "message", "Thiếu mã đơn hàng nội bộ."));
+            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "error", "Thiếu mã đơn hàng nội bộ.", "message", "Thiếu mã đơn hàng nội bộ."));
         }
         if (paypalOrderId == null || paypalOrderId.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "message", "Thiếu mã giao dịch PayPal (paypalOrderId)."));
+            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "error", "Thiếu mã giao dịch PayPal (paypalOrderId).", "message", "Thiếu mã giao dịch PayPal (paypalOrderId)."));
         }
 
         PaymentOrderEntity existingOrder;
         try {
             existingOrder = paymentService.getOrderById(ref);
         } catch (NoSuchElementException | IllegalArgumentException e) {
-            return ResponseEntity.status(404).body(Map.of("status", "FAILED", "message", e.getMessage()));
+            return ResponseEntity.status(404).body(Map.of("status", "FAILED", "error", e.getMessage(), "message", e.getMessage()));
         }
 
         if (!existingOrder.getUserId().toString().equals(userPrincipal.getId())) {
-            return ResponseEntity.status(403).body(Map.of("status", "FAILED", "message", "Bạn không có quyền xác nhận đơn hàng của người khác."));
+            return ResponseEntity.status(403).body(Map.of("status", "FAILED", "error", "Bạn không có quyền xác nhận đơn hàng của người khác.", "message", "Bạn không có quyền xác nhận đơn hàng của người khác."));
         }
 
         try {
             PaymentOrderEntity completed = paymentService.captureAndVerifyPayPalOrder(existingOrder.getId().toString(), paypalOrderId);
             Map<String, String> res = new HashMap<>();
-            res.put("status", "SUCCESS");
+            res.put("id", completed.getId().toString());
             res.put("orderId", completed.getId().toString());
+            res.put("transactionId", completed.getTransactionId());
+            res.put("status", "COMPLETED");
+            res.put("paymentMethod", completed.getPaymentMethod());
             res.put("message", "Giao dịch PayPal hoàn tất thành công");
             return ResponseEntity.ok(res);
         } catch (IllegalArgumentException | IllegalStateException e) {
-            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "message", e.getMessage()));
+            String msg = e.getMessage() != null ? e.getMessage() : "Xác thực giao dịch PayPal thất bại.";
+            return ResponseEntity.badRequest().body(Map.of("status", "FAILED", "error", msg, "message", msg));
         }
     }
 }

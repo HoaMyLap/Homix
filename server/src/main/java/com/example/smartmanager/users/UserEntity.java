@@ -39,6 +39,9 @@ public class UserEntity {
     @Column(name = "subscription_expires_at")
     private LocalDateTime subscriptionExpiresAt;
 
+    @Column(name = "subscription_auto_renew", nullable = false)
+    private Boolean subscriptionAutoRenew = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 

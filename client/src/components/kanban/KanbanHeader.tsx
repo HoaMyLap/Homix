@@ -44,6 +44,7 @@ interface KanbanHeaderProps {
   onOpenCreateTask?: () => void;
   onOpenExcelModal: () => void;
   onFetchAiSummary: () => void;
+  aiSummaryLoading?: boolean;
   onRequestLeaveProject: () => void;
   onOpenMembersModal: () => void;
 }
@@ -72,6 +73,7 @@ export default function KanbanHeader({
   onOpenCreateTask,
   onOpenExcelModal,
   onFetchAiSummary,
+  aiSummaryLoading = false,
   onRequestLeaveProject,
   onOpenMembersModal,
 }: KanbanHeaderProps) {
@@ -158,10 +160,24 @@ export default function KanbanHeader({
           <button
             type="button"
             onClick={onFetchAiSummary}
-            className="flex items-center gap-1.5 bg-primary-muted hover:bg-primary/20 border border-primary/30 px-3 py-2 rounded-xl text-xs font-bold text-primary transition-all active:scale-[0.98] cursor-pointer"
+            className={`flex items-center gap-1.5 border px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-[0.98] cursor-pointer ${
+              aiSummaryLoading
+                ? 'bg-violet-500/20 border-violet-500/40 text-violet-400 animate-pulse'
+                : 'bg-primary-muted hover:bg-primary/20 border-primary/30 text-primary'
+            }`}
           >
-            <FileText className="h-3.5 w-3.5 text-primary" />
-            <span>{t('aiReport')}</span>
+            {aiSummaryLoading ? (
+              <span className="h-3.5 w-3.5 rounded-full border-2 border-violet-400/30 border-t-violet-400 animate-spin" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 text-primary" />
+            )}
+            <span>
+              {aiSummaryLoading
+                ? language === 'vi'
+                  ? 'Đang tạo báo cáo AI...'
+                  : 'Generating AI Report...'
+                : t('aiReport')}
+            </span>
           </button>
 
           {/* Excel Batch Import */}

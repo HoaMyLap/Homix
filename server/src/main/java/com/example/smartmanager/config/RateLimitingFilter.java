@@ -41,7 +41,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
         String bucket = null;
         int limit = 0;
 
-        if (path.startsWith("/api/ai/") || path.endsWith("/ai-subtasks") || path.endsWith("/suggest-subtasks")) {
+        boolean isLightweightAiStatusOrHeartbeat = path.endsWith("/summary/status") || path.endsWith("/summary/viewing");
+        if ((!isLightweightAiStatusOrHeartbeat && path.startsWith("/api/ai/"))
+                || path.endsWith("/ai-subtasks")
+                || path.endsWith("/suggest-subtasks")) {
             bucket = "ai";
             limit = MAX_AI_REQUESTS_PER_MINUTE;
         } else if (path.equals("/api/auth/login") && "POST".equalsIgnoreCase(request.getMethod())) {

@@ -48,6 +48,9 @@ public class TaskService {
     @Autowired(required = false)
     private WorkspaceMemberRepository workspaceMemberRepository;
 
+    @Autowired(required = false)
+    private com.example.smartmanager.ai.AiReportService aiReportService;
+
     private String refreshUrl(String url) {
         return minioService != null ? minioService.refreshPresignedUrlIfNeeded(url) : url;
     }
@@ -67,6 +70,9 @@ public class TaskService {
 
     private void broadcastProjectMessage(String projectId, TaskMessage message) {
         runAfterCommit(() -> {
+            if (aiReportService != null) {
+                aiReportService.markProjectReportStale(projectId);
+            }
             try {
                 messagingTemplate.convertAndSend("/topic/projects/" + projectId, message);
             } catch (Exception e) {

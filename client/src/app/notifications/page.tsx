@@ -7,7 +7,7 @@ import { createNotificationStompClient, StompClientHandle } from '@/lib/socket';
 import Sidebar from '@/components/Sidebar';
 import { 
   Bell, MessageSquare, Briefcase, UserCheck, 
-  ArrowLeft, CheckCheck, Clock, Check, X
+  ArrowLeft, CheckCheck, Clock, Check, X, Sparkles
 } from 'lucide-react';
 
 interface NotificationItem {
@@ -126,12 +126,16 @@ export default function NotificationsPage() {
     }
     if (n.type === 'INVITATION' || n.type === 'LEAVE_REQUEST') {
       setSelectedConfirmNotif(n);
+    } else if (n.type === 'AI_REPORT' && n.projectId) {
+      router.push(`/project/${n.projectId}?openAiReport=true`);
     } else if (n.projectId && n.taskId) {
       let url = `/project/${n.projectId}?taskId=${n.taskId}`;
       if (n.commentId) {
         url += `&commentId=${n.commentId}`;
       }
       router.push(url);
+    } else if (n.projectId) {
+      router.push(`/project/${n.projectId}`);
     }
   };
 
@@ -159,6 +163,8 @@ export default function NotificationsPage() {
         return <UserCheck className="h-5 w-5 text-violet-400" />;
       case 'COMMENT':
         return <MessageSquare className="h-5 w-5 text-blue-400" />;
+      case 'AI_REPORT':
+        return <Sparkles className="h-5 w-5 text-violet-400" />;
       case 'WORKSPACE':
         return <Briefcase className="h-5 w-5 text-amber-400" />;
       default:
@@ -195,7 +201,7 @@ export default function NotificationsPage() {
 
         <main className="max-w-4xl mx-auto px-6 mt-8 space-y-6 w-full">
           {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-6">
+          <div className="flex flex-col gap-4 border-b border-border pb-6">
             <div>
               <h1 className="text-2xl font-bold font-display text-heading flex items-center gap-3">
                 <Bell className="h-7 w-7 text-primary" />
@@ -212,7 +218,7 @@ export default function NotificationsPage() {
             </div>
 
             {/* Filter Tabs */}
-            <div className="flex items-center gap-1 bg-surface border border-border p-1 rounded-xl overflow-x-auto shrink-0">
+            <div className="flex items-center gap-1 bg-surface border border-border p-1.5 rounded-xl overflow-x-auto w-fit max-w-full">
               {[
                 { id: 'ALL', label: 'Tất cả' },
                 { id: 'UNREAD', label: `Chưa đọc (${unreadCount})` },
@@ -220,6 +226,7 @@ export default function NotificationsPage() {
                 { id: 'LEAVE_REQUEST', label: 'Yêu cầu rời' },
                 { id: 'ASSIGNMENT', label: 'Phân công' },
                 { id: 'COMMENT', label: 'Bình luận' },
+                { id: 'AI_REPORT', label: 'Báo cáo AI' },
                 { id: 'WORKSPACE', label: 'Workspace' },
                 { id: 'PROJECT', label: 'Dự án' },
                 { id: 'SYSTEM', label: 'Hệ thống' },

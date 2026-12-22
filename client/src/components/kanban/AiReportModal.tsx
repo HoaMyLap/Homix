@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   FileText,
   Lightbulb,
+  RefreshCw,
 } from 'lucide-react';
 import { Task, Member } from './types';
 
@@ -24,6 +25,9 @@ interface AiReportModalProps {
   content: string;
   tasks: Task[];
   members: Member[];
+  language?: string;
+  isStale?: boolean;
+  onRegenerate?: () => void;
 }
 
 export default function AiReportModal({
@@ -33,6 +37,9 @@ export default function AiReportModal({
   content,
   tasks,
   members,
+  language = 'vi',
+  isStale = false,
+  onRegenerate,
 }: AiReportModalProps) {
   const [localFullname, setLocalFullname] = useState<string | null>(null);
 
@@ -160,15 +167,37 @@ export default function AiReportModal({
             </h3>
           </div>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            disabled={loading}
-            className="ui-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
-          >
-            <Printer className="h-4 w-4" />
-            In PDF
-          </button>
+          <div className="flex items-center gap-2">
+            {onRegenerate && (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                disabled={loading}
+                className={`ui-btn-secondary flex items-center gap-1.5 px-3 py-2 text-xs font-semibold disabled:opacity-50 ${
+                  isStale ? 'border-amber-500/40 text-amber-400' : ''
+                }`}
+                title={
+                  language === 'vi'
+                    ? 'Tạo lại báo cáo AI mới nhất'
+                    : 'Regenerate latest AI report'
+                }
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">
+                  {language === 'vi' ? 'Tạo lại' : 'Regenerate'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              disabled={loading}
+              className="ui-btn-primary flex items-center gap-1.5 px-4 py-2 text-xs font-semibold"
+            >
+              <Printer className="h-4 w-4" />
+              In PDF
+            </button>
+          </div>
         </div>
       </div>
 
@@ -176,11 +205,18 @@ export default function AiReportModal({
       <div className="flex-1 overflow-y-auto bg-background">
         <div id="ai-report-print-area" className="max-w-4xl mx-auto w-full p-6 md:py-10">
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 gap-3 no-print">
-              <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-violet-500" />
-              <span className="text-xs text-zinc-500">
-                AI đang lập báo cáo và dựng biểu đồ...
+            <div className="flex flex-col items-center justify-center py-20 gap-3 text-center max-w-md mx-auto no-print">
+              <div className="animate-spin rounded-full h-9 w-9 border-t-2 border-b-2 border-violet-500" />
+              <span className="text-sm font-semibold text-heading">
+                {language === 'vi'
+                  ? 'AI đang chạy nền lập báo cáo và dựng biểu đồ...'
+                  : 'AI is generating your report and charts in the background...'}
               </span>
+              <p className="text-xs text-secondary leading-relaxed">
+                {language === 'vi'
+                  ? 'Bạn có thể đóng bảng này hoặc chuyển sang trang khác làm việc — hệ thống sẽ tự động tiếp tục và gửi thông báo ngay khi hoàn tất!'
+                  : 'You can close this panel or navigate to other pages — the system will keep running and notify you as soon as it is ready!'}
+              </p>
             </div>
           ) : (
             <>

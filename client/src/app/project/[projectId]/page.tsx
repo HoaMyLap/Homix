@@ -648,6 +648,39 @@ function ProjectKanbanPageContent() {
     const action = msg.action as string;
     const payload = msg.payload as Record<string, unknown> | undefined;
     const taskId = msg.taskId as string | undefined;
+
+    if (action === 'AI_REPORT_COMPLETED') {
+      const reportLang = typeof msg.lang === 'string' ? msg.lang : '';
+      if (!reportLang || reportLang === language) {
+        const summaryText =
+          payload && typeof payload.summary === 'string'
+            ? payload.summary
+            : language === 'vi'
+            ? 'Không có hoạt động.'
+            : 'No data.';
+        setAiSummaryContent(summaryText);
+        setAiSummaryLanguage(reportLang || language);
+        setIsReportStale(false);
+        setAiSummaryLoading(false);
+      }
+      return;
+    }
+
+    if (action === 'AI_REPORT_FAILED') {
+      const reportLang = typeof msg.lang === 'string' ? msg.lang : '';
+      if (!reportLang || reportLang === language) {
+        const errText =
+          typeof msg.error === 'string' && msg.error
+            ? msg.error
+            : language === 'vi'
+            ? 'Không thể lấy báo cáo AI.'
+            : 'Failed to generate AI report.';
+        setAiSummaryContent('Lỗi: ' + errText);
+        setAiSummaryLoading(false);
+      }
+      return;
+    }
+
     setIsReportStale(true);
 
     if (action === 'REINDEX_POSITIONS' || action === 'AI_SUBTASKS_COMPLETED') {
@@ -1366,29 +1399,117 @@ function ProjectKanbanPageContent() {
     }
   };
 
-  const handleFetchAiSummary = async () => {
-    if (aiSummaryContent && !isReportStale && aiSummaryLanguage === language) {
-      setShowAiSummaryModal(true);
-      return;
-    }
-    setAiSummaryLoading(true);
-    setShowAiSummaryModal(true);
-    setAiSummaryContent('');
+  const syncAiReportStatus = useCallback(async () => {
+    if (!projectId) return null;
     try {
-      const data = await api.ai.getSummary(projectId, language);
-      setAiSummaryContent(
-        data.summary || (language === 'vi' ? 'Không có hoạt động.' : 'No data.')
-      );
-      setAiSummaryLanguage(language);
-      setIsReportStale(false);
-    } catch (err: unknown) {
-      setAiSummaryContent(
-        'Lỗi: ' + (err instanceof Error ? err.message : 'Không thể lấy báo cáo AI.')
-      );
-    } finally {
-      setAiSummaryLoading(false);
+      const res = await api.ai.getSummaryStatus(projectId, language);
+      if (res?.status === 'RUNNING') {
+        setAiSummaryLoading(true);
+      } else if (res?.status === 'COMPLETED' && res.summary) {
+        setAiSummaryContent(res.summary);
+        setAiSummaryLanguage(res.lang || language);
+        setIsReportStale(Boolean(res.stale));
+        setAiSummaryLoading(false);
+      } else if (res?.status === 'FAILED' && res.error) {
+        setAiSummaryContent('Lỗi: ' + res.error);
+        setAiSummaryLoading(false);
+      } else {
+        setAiSummaryLoading(false);
+      }
+      return res;
+    } catch {
+      return null;
     }
-  };
+  }, [projectId, language]);
+
+  const handleFetchAiSummary = useCallback(
+    async (force: boolean = false) => {
+      setShowAiSummaryModal(true);
+
+      // Nếu đã có tiến trình chạy nền rồi và không ép tạo lại -> chỉ mở lại modal xem tiến độ, không gọi trùng
+      if (aiSummaryLoading && !force) {
+        return;
+      }
+
+      if (!force && aiSummaryContent && !isReportStale && aiSummaryLanguage === language) {
+        return;
+      }
+
+      setAiSummaryLoading(true);
+      if (force) {
+        setAiSummaryContent('');
+      }
+      try {
+        const res = await api.ai.startSummary(projectId, language, force);
+        if (res?.status === 'COMPLETED' && res.summary) {
+          setAiSummaryContent(res.summary);
+          setAiSummaryLanguage(res.lang || language);
+          setIsReportStale(Boolean(res.stale));
+          setAiSummaryLoading(false);
+        } else if (res?.status === 'RUNNING') {
+          setAiSummaryLoading(true);
+        } else if (res?.error) {
+          setAiSummaryContent('Lỗi: ' + res.error);
+          setAiSummaryLoading(false);
+        }
+      } catch (err: unknown) {
+        setAiSummaryContent(
+          'Lỗi: ' + (err instanceof Error ? err.message : 'Không thể lấy báo cáo AI.')
+        );
+        setAiSummaryLoading(false);
+      }
+    },
+    [aiSummaryLoading, aiSummaryContent, isReportStale, aiSummaryLanguage, language, projectId]
+  );
+
+  // Đồng bộ trạng thái báo cáo AI nền mỗi khi mở dự án hoặc đổi ngôn ngữ
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token || !projectId) return;
+    syncAiReportStatus();
+  }, [projectId, language, syncAiReportStatus]);
+
+  // Mở thẳng Báo cáo AI khi người dùng bấm vào thông báo (?openAiReport=true)
+  useEffect(() => {
+    if (searchParams.get('openAiReport') !== 'true' || !projectId) return;
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete('openAiReport');
+    window.history.replaceState({}, '', url.pathname + url.search);
+
+    setShowAiSummaryModal(true);
+    syncAiReportStatus().then((res) => {
+      if (!res || res.status === 'IDLE') {
+        handleFetchAiSummary(false);
+      }
+    });
+  }, [searchParams, projectId, syncAiReportStatus, handleFetchAiSummary]);
+
+  // Heartbeat báo cho Backend biết user đang mở bảng Báo cáo AI (nếu rời trang / đóng bảng -> Backend gửi thông báo khi xong)
+  useEffect(() => {
+    if (!showAiSummaryModal || !projectId) return;
+
+    api.ai.setViewingSummary(projectId, true).catch(() => {});
+    const interval = setInterval(() => {
+      api.ai.setViewingSummary(projectId, true).catch(() => {});
+    }, 10000);
+
+    return () => {
+      clearInterval(interval);
+      api.ai.setViewingSummary(projectId, false).catch(() => {});
+    };
+  }, [showAiSummaryModal, projectId]);
+
+  // Fallback polling nhẹ khi báo cáo đang chạy nền (phòng trường hợp WebSocket bị gián đoạn tạm thời)
+  useEffect(() => {
+    if (!aiSummaryLoading || !projectId) return;
+
+    const poll = setInterval(() => {
+      syncAiReportStatus();
+    }, 4000);
+
+    return () => clearInterval(poll);
+  }, [aiSummaryLoading, projectId, syncAiReportStatus]);
 
   // --- KÉO THẢ NATIVE HTML5 ---
   const handleDragStart = (e: React.DragEvent, taskId: string) => {
@@ -1582,7 +1703,8 @@ function ProjectKanbanPageContent() {
             setShowTaskModal(true);
           }}
           onOpenExcelModal={() => setShowExcelTaskModal(true)}
-          onFetchAiSummary={handleFetchAiSummary}
+          onFetchAiSummary={() => handleFetchAiSummary(false)}
+          aiSummaryLoading={aiSummaryLoading}
           onRequestLeaveProject={handleRequestLeaveProject}
           onOpenMembersModal={() => setShowProjectMembersModal(true)}
         />
@@ -1737,6 +1859,9 @@ function ProjectKanbanPageContent() {
           content={aiSummaryContent}
           tasks={tasks}
           members={members}
+          language={language}
+          isStale={isReportStale}
+          onRegenerate={() => handleFetchAiSummary(true)}
         />
 
         <AiSmartSearchModal

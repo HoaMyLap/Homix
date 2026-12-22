@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -69,6 +70,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<?> handleNotFound(NoSuchElementException exc) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(Map.of("error", exc.getMessage() != null ? exc.getMessage() : "Không tìm thấy tài nguyên."));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException exc) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(Map.of("error", "Phương thức HTTP không được hỗ trợ cho đường dẫn này."));
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

@@ -72,13 +72,18 @@ public class PaymentServiceTest {
 
     @Test
     void cancelSubscription_Success() {
+        java.time.LocalDateTime expiresAt = java.time.LocalDateTime.now().plusDays(20);
         user.setSubscriptionPlan("PRO");
+        user.setSubscriptionExpiresAt(expiresAt);
+        user.setSubscriptionAutoRenew(true);
         when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.save(any(UserEntity.class))).thenAnswer(i -> i.getArgument(0));
 
         paymentService.cancelSubscription(user.getId().toString());
 
-        assertEquals("FREE", user.getSubscriptionPlan());
-        assertNull(user.getSubscriptionExpiresAt());
+        assertEquals("PRO", user.getSubscriptionPlan());
+        assertEquals(expiresAt, user.getSubscriptionExpiresAt());
+        assertEquals(false, user.getSubscriptionAutoRenew());
         verify(userRepository, times(1)).save(user);
     }
 }

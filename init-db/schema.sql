@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS users (
     system_role VARCHAR(50) NOT NULL DEFAULT 'USER', -- 'ADMIN', 'USER'
     subscription_plan VARCHAR(50) NOT NULL DEFAULT 'FREE', -- 'FREE', 'PRO', 'ENTERPRISE'
     subscription_expires_at TIMESTAMP,
+    subscription_auto_renew BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

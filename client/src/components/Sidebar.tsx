@@ -282,6 +282,9 @@ export default function Sidebar() {
     if (n.type === 'INVITATION' || n.type === 'LEAVE_REQUEST') {
       setSelectedConfirmNotif(n);
       setShowNotifDropdown(false);
+    } else if (n.type === 'AI_REPORT' && n.projectId) {
+      setShowNotifDropdown(false);
+      router.push(`/project/${n.projectId}?openAiReport=true`);
     } else if (n.projectId && n.taskId) {
       let url = `/project/${n.projectId}?taskId=${n.taskId}`;
       if (n.commentId) {
@@ -289,6 +292,9 @@ export default function Sidebar() {
       }
       setShowNotifDropdown(false);
       router.push(url);
+    } else if (n.projectId) {
+      setShowNotifDropdown(false);
+      router.push(`/project/${n.projectId}`);
     }
   };
 

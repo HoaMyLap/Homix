@@ -174,17 +174,7 @@ public class PaymentService {
             order.setPaymentUrl(null);
             order.setQrCodeUrl("https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + URLEncoder.encode("MOMO:" + qrData, StandardCharsets.UTF_8));
         } else if ("PAYPAL".equals(normalizedMethod)) {
-            double usdAmount = calculateExpectedUsdAmount(normalizedPlan, normalizedCycle, normalizedVoucher);
-            String itemName = URLEncoder.encode("Homix " + normalizedPlan + " VIP Subscription (" + normalizedCycle + ")", StandardCharsets.UTF_8);
-            String encodedTxn = URLEncoder.encode(txnRef, StandardCharsets.UTF_8);
-            String normalizedPublic = appPublicUrl != null && appPublicUrl.endsWith("/")
-                    ? appPublicUrl.substring(0, appPublicUrl.length() - 1)
-                    : (appPublicUrl != null ? appPublicUrl : "http://localhost:3000");
-            String returnUrl = URLEncoder.encode(normalizedPublic + "/checkout?status=success", StandardCharsets.UTF_8);
-            String paypalWebBase = "live".equalsIgnoreCase(paypalMode)
-                    ? "https://www.paypal.com/cgi-bin/webscr"
-                    : "https://www.sandbox.paypal.com/cgi-bin/webscr";
-            order.setPaymentUrl(paypalWebBase + "?cmd=_xclick&item_name=" + itemName + "&amount=" + String.format(Locale.US, "%.2f", usdAmount) + "&currency_code=USD&custom=" + encodedTxn + "&return=" + returnUrl);
+            order.setPaymentUrl(null);
             order.setQrCodeUrl("https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + URLEncoder.encode("PAYPAL_APP:" + paypalAppName + "|ORDER:" + txnRef, StandardCharsets.UTF_8));
         } else {
             order.setPaymentUrl(null);
@@ -218,8 +208,11 @@ public class PaymentService {
             vnpParams.put("vnp_OrderInfo", "Thanh toan don hang Homix " + txnRef);
             vnpParams.put("vnp_OrderType", "other");
             vnpParams.put("vnp_Locale", "vn");
+            String safeVnpIp = (clientIp != null && clientIp.matches("^\\d{1,3}(\\.\\d{1,3}){3}$"))
+                    ? clientIp
+                    : "127.0.0.1";
             vnpParams.put("vnp_ReturnUrl", vnpReturnUrl);
-            vnpParams.put("vnp_IpAddr", clientIp);
+            vnpParams.put("vnp_IpAddr", safeVnpIp);
 
             Calendar cld = Calendar.getInstance(TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
             SimpleDateFormat formatter = new SimpleDateFormat("yyyyMMddHHmmss");
@@ -546,6 +539,7 @@ public class PaymentService {
                     ? user.getSubscriptionExpiresAt()
                     : now;
             user.setSubscriptionExpiresAt(baseDate.plusDays(days));
+            user.setSubscriptionAutoRenew(true);
             userRepository.save(user);
 
             final String targetUserId = user.getId().toString();
@@ -608,22 +602,31 @@ public class PaymentService {
     }
 
     @Transactional
-    public void cancelSubscription(String userId) {
+    public UserEntity cancelSubscription(String userId) {
         UUID uId = UUID.fromString(userId);
         UserEntity user = userRepository.findById(uId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thông tin người dùng"));
 
-        user.setSubscriptionPlan("FREE");
-        user.setSubscriptionExpiresAt(null);
-        userRepository.save(user);
+        String currentPlan = user.getSubscriptionPlan() != null ? user.getSubscriptionPlan() : "FREE";
+        if ("FREE".equalsIgnoreCase(currentPlan)) {
+            throw new IllegalArgumentException("Tài khoản của bạn hiện đang sử dụng Gói Miễn Phí.");
+        }
 
-        final String targetUserId = user.getId().toString();
+        // Chỉ tắt tự động gia hạn — giữ nguyên gói VIP và ngày hết hạn hiện tại
+        user.setSubscriptionAutoRenew(false);
+        UserEntity savedUser = userRepository.save(user);
+
+        final String targetUserId = savedUser.getId().toString();
+        final String expiresFormatted = savedUser.getSubscriptionExpiresAt() != null
+                ? savedUser.getSubscriptionExpiresAt().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                : "hết chu kỳ hiện tại";
+
         Runnable postCommitTask = () -> {
             try {
                 notificationService.createNotification(
                         targetUserId,
-                        "Đã hủy gói dịch vụ thành công",
-                        "Bạn đã hủy gói dịch vụ trả phí thành công. Tài khoản của bạn đã chuyển về Gói Miễn Phí (FREE). Bạn có thể đổi gói bất kỳ lúc nào.",
+                        "Đã hủy tự động gia hạn gói " + currentPlan,
+                        "Bạn đã tắt tự động gia hạn cho gói " + currentPlan + ". Quyền lợi VIP vẫn tiếp tục hoạt động đến hết ngày " + expiresFormatted + ", sau đó sẽ tự chuyển về Gói Miễn Phí (FREE).",
                         "SYSTEM"
                 );
             } catch (Exception e) {
@@ -641,5 +644,6 @@ public class PaymentService {
         } else {
             postCommitTask.run();
         }
+        return savedUser;
     }
 }

@@ -40,7 +40,7 @@ async function request(path: string, options: RequestInit = {}) {
     }
     const errorData = await response.json().catch(() => ({}));
     console.error(`API Error: [${response.status}] ${options.method || 'GET'} ${path}`, errorData);
-    throw new Error(errorData.error || response.statusText || `Lỗi ${response.status}: Có lỗi xảy ra`);
+    throw new Error(errorData.error || errorData.message || response.statusText || `Lỗi ${response.status}: Có lỗi xảy ra`);
   }
 
   if (response.status === 204) return null;
@@ -266,6 +266,16 @@ export const api = {
   ai: {
     getSummary: (projectId: string, lang: string = 'vi') =>
       request(`/ai/project/${projectId}/summary?lang=${lang}`),
+    getSummaryStatus: (projectId: string, lang: string = 'vi') =>
+      request(`/ai/project/${projectId}/summary/status?lang=${lang}`),
+    startSummary: (projectId: string, lang: string = 'vi', force: boolean = false) =>
+      request(`/ai/project/${projectId}/summary/start?lang=${lang}&force=${force}`, {
+        method: 'POST',
+      }),
+    setViewingSummary: (projectId: string, viewing: boolean) =>
+      request(`/ai/project/${projectId}/summary/viewing?viewing=${viewing}`, {
+        method: 'POST',
+      }),
     smartSearch: (projectId: string, query: string, lang: string = 'vi') =>
       request(`/ai/project/${projectId}/smart-search`, {
         method: 'POST',

@@ -8,9 +8,9 @@ import Sidebar from '@/components/Sidebar';
 import { useLanguage } from '@/lib/i18n';
 import { 
   User, Mail, Camera, Save, ArrowLeft, Shield, 
-  CheckCircle2, Sparkles, Upload, Image as ImageIcon,
+  CheckCircle2, Sparkles, Upload,
   CreditCard, Clock, Award, History, Zap,
-  Lock, KeyRound, Check, ChevronDown
+  Lock, KeyRound, Check, ChevronDown, AlertTriangle, X, CalendarOff
 } from 'lucide-react';
 
 interface PaymentOrderItem {
@@ -33,8 +33,11 @@ export default function ProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState('');
   const [subscriptionPlan, setSubscriptionPlan] = useState('FREE');
   const [subscriptionExpiresAt, setSubscriptionExpiresAt] = useState('');
+  const [subscriptionAutoRenew, setSubscriptionAutoRenew] = useState(true);
   const [systemRole, setSystemRole] = useState('USER');
   const [hasPassword, setHasPassword] = useState(true);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancellingSubscription, setCancellingSubscription] = useState(false);
   const [paymentOrders, setPaymentOrders] = useState<PaymentOrderItem[]>([]);
   const [visibleOrdersCount, setVisibleOrdersCount] = useState(5);
 
@@ -66,6 +69,7 @@ export default function ProfilePage() {
       setAvatarUrl(user.avatarUrl || '');
       setSubscriptionPlan(user.subscriptionPlan || 'FREE');
       setSubscriptionExpiresAt(user.subscriptionExpiresAt || '');
+      setSubscriptionAutoRenew(user.subscriptionAutoRenew !== false);
       setSystemRole(user.systemRole || 'USER');
       setHasPassword(user.hasPassword !== false);
     } catch {
@@ -192,22 +196,31 @@ export default function ProfilePage() {
     }
   };
 
-  const handleCancelSubscription = async () => {
-    const confirmMsg = language === 'vi'
-      ? `Bạn có chắc chắn muốn HỦY gói dịch vụ ${subscriptionPlan} hiện tại? Tài khoản của bạn sẽ được chuyển về Gói Miễn Phí (FREE PLAN).`
-      : `Are you sure you want to CANCEL your current ${subscriptionPlan} plan? Your account will be reverted to the Free Plan.`;
-
-    if (window.confirm(confirmMsg)) {
-      try {
-        setLoading(true);
-        await api.payments.cancelSubscription();
-        await loadProfile();
-        setMessage(language === 'vi' ? 'Đã hủy gói dịch vụ thành công! Tài khoản của bạn hiện ở Gói Miễn Phí.' : 'Subscription cancelled successfully! Your account is now on the Free Plan.');
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : (language === 'vi' ? 'Lỗi khi hủy gói dịch vụ.' : 'Failed to cancel subscription.'));
-      } finally {
-        setLoading(false);
-      }
+  const handleConfirmCancelRenewal = async () => {
+    try {
+      setCancellingSubscription(true);
+      setError('');
+      setMessage('');
+      await api.payments.cancelSubscription();
+      setSubscriptionAutoRenew(false);
+      setShowCancelModal(false);
+      await loadProfile();
+      setMessage(
+        language === 'vi'
+          ? `Đã hủy tự động gia hạn gói ${subscriptionPlan}. Bạn vẫn tiếp tục sử dụng đầy đủ quyền lợi đến hết ngày ${formatDate(subscriptionExpiresAt)}.`
+          : `Auto-renewal for your ${subscriptionPlan} plan has been cancelled. You will keep full access until ${formatDate(subscriptionExpiresAt)}.`
+      );
+    } catch (err: unknown) {
+      setShowCancelModal(false);
+      setError(
+        err instanceof Error
+          ? err.message
+          : language === 'vi'
+          ? 'Lỗi khi hủy gia hạn gói dịch vụ.'
+          : 'Failed to cancel subscription renewal.'
+      );
+    } finally {
+      setCancellingSubscription(false);
     }
   };
 
@@ -313,16 +326,24 @@ export default function ProfilePage() {
                   </span>
                 </div>
                 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <h2 className={`text-3xl font-black font-display uppercase tracking-wide flex items-center gap-2 ${subscriptionPlan === 'FREE' ? 'text-heading' : 'text-white'}`}>
                     {subscriptionPlan} PLAN
                   </h2>
 
                   {subscriptionPlan !== 'FREE' ? (
-                    <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 animate-pulse">
-                      <Sparkles className="h-3.5 w-3.5" />
-                      {language === 'vi' ? 'ĐANG HOẠT ĐỘNG' : 'ACTIVE'}
-                    </span>
+                    <>
+                      <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-xs font-bold flex items-center gap-1.5 animate-pulse">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        {language === 'vi' ? 'ĐANG HOẠT ĐỘNG' : 'ACTIVE'}
+                      </span>
+                      {!subscriptionAutoRenew && (
+                        <span className="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5">
+                          <CalendarOff className="h-3.5 w-3.5" />
+                          {language === 'vi' ? 'ĐÃ HỦY GIA HẠN' : 'AUTO-RENEW OFF'}
+                        </span>
+                      )}
+                    </>
                   ) : (
                     <span className="px-3 py-1 rounded-full bg-surface text-secondary border border-border text-xs font-bold">
                       {language === 'vi' ? 'GÓI MẶC ĐỊNH' : 'DEFAULT PLAN'}
@@ -357,21 +378,40 @@ export default function ProfilePage() {
                   </div>
 
                   <div className="pt-2 border-t border-white/10 flex flex-col gap-2">
+                    {!subscriptionAutoRenew && (
+                      <div className="px-2.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-[11px] text-amber-200 leading-relaxed">
+                        {language === 'vi'
+                          ? `Đã tắt gia hạn tự động. Gói ${subscriptionPlan} vẫn hoạt động bình thường đến hết ngày ${formatDate(subscriptionExpiresAt)}.`
+                          : `Auto-renewal is off. Your ${subscriptionPlan} plan remains active until ${formatDate(subscriptionExpiresAt)}.`}
+                      </div>
+                    )}
+
                     <Link
                       href="/pricing"
                       className="w-full py-2 px-3 rounded-xl bg-primary hover:bg-primary-hover text-white font-bold text-xs flex items-center justify-center gap-1.5 no-underline transition-colors"
                     >
                       <Zap className="h-3.5 w-3.5" />
-                      <span>{language === 'vi' ? 'Đổi gói dịch vụ' : 'Change Plan'}</span>
+                      <span>
+                        {!subscriptionAutoRenew
+                          ? language === 'vi'
+                            ? 'Gia hạn / Đổi gói dịch vụ'
+                            : 'Renew / Change Plan'
+                          : language === 'vi'
+                          ? 'Đổi gói dịch vụ'
+                          : 'Change Plan'}
+                      </span>
                     </Link>
 
-                    <button
-                      type="button"
-                      onClick={handleCancelSubscription}
-                      className="w-full py-1.5 px-3 rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                    >
-                      <span>{language === 'vi' ? 'Hủy gói đăng ký' : 'Cancel Subscription'}</span>
-                    </button>
+                    {subscriptionAutoRenew && (
+                      <button
+                        type="button"
+                        onClick={() => setShowCancelModal(true)}
+                        className="w-full py-1.5 px-3 rounded-xl bg-rose-500/15 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <CalendarOff className="h-3.5 w-3.5" />
+                        <span>{language === 'vi' ? 'Hủy đăng ký gia hạn' : 'Cancel Auto-Renewal'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -462,22 +502,6 @@ export default function ProfilePage() {
                       className="ui-input px-4 py-2.5 text-xs pl-10 opacity-60 cursor-not-allowed bg-surface"
                     />
                     <Mail className="h-4 w-4 text-muted absolute left-3.5 top-3" />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="ui-label">
-                    {language === 'vi' ? 'Đường dẫn ảnh đại diện (Avatar URL)' : 'Avatar Image URL'}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      value={avatarUrl}
-                      onChange={(e) => setAvatarUrl(e.target.value)}
-                      placeholder="https://example.com/avatar.jpg"
-                      className="ui-input px-4 py-2.5 text-xs pl-10"
-                    />
-                    <ImageIcon className="h-4 w-4 text-muted absolute left-3.5 top-3" />
                   </div>
                 </div>
 
@@ -685,6 +709,116 @@ export default function ProfilePage() {
           </div>
         </main>
       </div>
+
+      {/* Custom Cancel Auto-Renewal Confirmation Modal */}
+      {showCancelModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-fadeIn"
+          onClick={() => !cancellingSubscription && setShowCancelModal(false)}
+        >
+          <div
+            className="w-full max-w-md glass bg-card border border-border rounded-3xl p-6 shadow-2xl space-y-5 relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              disabled={cancellingSubscription}
+              onClick={() => setShowCancelModal(false)}
+              className="absolute top-4 right-4 p-1.5 rounded-xl text-muted hover:text-heading hover:bg-hover transition-colors border-0 bg-transparent cursor-pointer disabled:opacity-50"
+              aria-label="Close"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
+
+            <div className="flex items-start gap-3.5 pr-6">
+              <div className="h-11 w-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5.5 w-5.5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold font-display text-heading">
+                  {language === 'vi'
+                    ? `Xác nhận hủy gia hạn gói ${subscriptionPlan}?`
+                    : `Cancel auto-renewal for ${subscriptionPlan}?`}
+                </h3>
+                <p className="text-xs text-secondary mt-1 leading-relaxed">
+                  {language === 'vi'
+                    ? 'Thao tác này chỉ tắt tự động gia hạn cho chu kỳ tiếp theo, không làm mất gói hiện tại của bạn.'
+                    : 'This only turns off automatic renewal for the next billing cycle without revoking your current plan.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-surface/80 border border-border p-4 space-y-2.5 text-xs">
+              <div className="flex items-start gap-2.5 text-body">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                <span>
+                  {language === 'vi' ? (
+                    <>
+                      Bạn vẫn sử dụng <strong>đầy đủ quyền lợi gói {subscriptionPlan}</strong> đến hết ngày{' '}
+                      <strong className="text-heading">{formatDate(subscriptionExpiresAt)}</strong>{' '}
+                      (còn <strong>{daysLeft} ngày</strong>).
+                    </>
+                  ) : (
+                    <>
+                      You keep <strong>full {subscriptionPlan} access</strong> until{' '}
+                      <strong className="text-heading">{formatDate(subscriptionExpiresAt)}</strong>{' '}
+                      (<strong>{daysLeft} days</strong> remaining).
+                    </>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-start gap-2.5 text-body">
+                <CheckCircle2 className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                <span>
+                  {language === 'vi'
+                    ? 'Hệ thống sẽ không tự động gia hạn sau khi hết hạn; tài khoản sẽ chuyển về Gói Miễn Phí (FREE).'
+                    : 'Your plan will not auto-renew after expiration and will revert to the Free Plan.'}
+                </span>
+              </div>
+              <div className="flex items-start gap-2.5 text-body">
+                <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                <span>
+                  {language === 'vi'
+                    ? 'Toàn bộ dữ liệu Workspace, Dự án và công việc của bạn đều được giữ nguyên và bạn có thể gia hạn lại bất cứ lúc nào.'
+                    : 'All your workspaces, projects, and tasks stay safe, and you can renew anytime.'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-border-subtle">
+              <button
+                type="button"
+                disabled={cancellingSubscription}
+                onClick={() => setShowCancelModal(false)}
+                className="ui-btn-secondary px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {language === 'vi' ? 'Giữ lại gia hạn' : 'Keep Auto-Renewal'}
+              </button>
+              <button
+                type="button"
+                disabled={cancellingSubscription}
+                onClick={handleConfirmCancelRenewal}
+                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-2 transition-all shadow-lg shadow-rose-500/20 border-0 cursor-pointer disabled:opacity-60"
+              >
+                {cancellingSubscription ? (
+                  <span className="h-3.5 w-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                ) : (
+                  <CalendarOff className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {cancellingSubscription
+                    ? language === 'vi'
+                      ? 'Đang xử lý...'
+                      : 'Processing...'
+                    : language === 'vi'
+                    ? 'Xác nhận hủy gia hạn'
+                    : 'Confirm Cancel Renewal'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

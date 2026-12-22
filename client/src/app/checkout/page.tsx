@@ -9,13 +9,14 @@ import { api } from '@/lib/api';
 import { 
   ShieldCheck, CreditCard, CheckCircle2, 
   ArrowLeft, Copy, Check, Ticket, AlertCircle, Lock,
-  ExternalLink, RefreshCw, Globe
+  ExternalLink, Globe
 } from 'lucide-react';
 
 interface PaymentOrder {
   id: string;
   transactionId: string;
   status: string;
+  paymentMethod?: string;
   paymentUrl?: string;
   qrCodeUrl?: string;
 }
@@ -46,7 +47,6 @@ function CheckoutContent() {
   // Active Order State
   const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
-  const paypalRenderedRef = useRef(false);
   const gatewayReturnHandledRef = useRef<string | null>(null);
   const languageRef = useRef(language);
   useEffect(() => {
@@ -157,36 +157,36 @@ function CheckoutContent() {
 
   // PayPal Smart Buttons SDK Loader & Renderer
   useEffect(() => {
-    if (paymentMethod !== 'PAYPAL' || !activeOrder || !paypalClientId) {
-      paypalRenderedRef.current = false;
+    if (paymentMethod !== 'PAYPAL' || !paypalClientId) {
       return;
     }
 
-    if (paypalRenderedRef.current) return;
-
+    let isCancelled = false;
+    let buttonsInstance: { render: (selector: string | HTMLElement) => Promise<void>; close?: () => Promise<void> } | null = null;
+    let renderTimer: ReturnType<typeof setTimeout> | null = null;
     const scriptId = 'paypal-js-sdk-script';
+    const expectedSrc = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(paypalClientId)}&currency=USD&intent=capture`;
 
     const getPayPalGlobal = () =>
       (window as unknown as {
         paypal?: {
           Buttons: (config: Record<string, unknown>) => {
-            render: (selector: string) => Promise<void>;
+            render: (selector: string | HTMLElement) => Promise<void>;
+            close?: () => Promise<void>;
           };
         };
       }).paypal;
 
     const renderPayPalButtons = () => {
+      if (isCancelled) return;
       const container = document.getElementById('paypal-button-container');
       const paypalSdk = getPayPalGlobal();
       if (!paypalSdk || !container) return;
 
-      if (container.children.length > 0) {
-        container.innerHTML = '';
-      }
+      container.innerHTML = '';
 
       try {
-        paypalRenderedRef.current = true;
-        paypalSdk.Buttons({
+        buttonsInstance = paypalSdk.Buttons({
           style: {
             layout: 'vertical',
             color: 'gold',
@@ -194,8 +194,19 @@ function CheckoutContent() {
             label: 'paypal'
           },
           createOrder: (_data: unknown, actions: PayPalActions) => {
+            const currentOrder = activeOrderRef.current;
+            if (!currentOrder || currentOrder.paymentMethod !== 'PAYPAL') {
+              return Promise.reject(
+                new Error(
+                  languageRef.current === 'vi'
+                    ? 'Đơn hàng PayPal đang được khởi tạo, vui lòng thử lại sau 1 giây.'
+                    : 'PayPal order is initializing, please try again in a second.'
+                )
+              );
+            }
             const usdVal = finalUsdPriceRef.current.toFixed(2);
             return actions.order.create({
+              intent: 'CAPTURE',
               purchase_units: [{
                 amount: {
                   currency_code: 'USD',
@@ -207,7 +218,7 @@ function CheckoutContent() {
           },
           onApprove: async (data: { orderID?: string }) => {
             const currentOrder = activeOrderRef.current;
-            if (!currentOrder || !data?.orderID) {
+            if (!currentOrder || currentOrder.paymentMethod !== 'PAYPAL' || !data?.orderID) {
               setPaymentError(
                 languageRef.current === 'vi'
                   ? 'Không tìm thấy mã giao dịch PayPal để xác thực.'
@@ -219,7 +230,9 @@ function CheckoutContent() {
             setPaymentError(null);
             try {
               const completed = await api.payments.capturePaypal(currentOrder.id, data.orderID);
-              setActiveOrder(completed);
+              setActiveOrder((prev) =>
+                prev ? { ...prev, status: 'COMPLETED' } : completed
+              );
               setPaymentSuccess(true);
             } catch (err: unknown) {
               console.error('PayPal capture error:', err);
@@ -234,41 +247,87 @@ function CheckoutContent() {
               setIsProcessing(false);
             }
           },
+          onCancel: () => {
+            setPaymentError(
+              languageRef.current === 'vi'
+                ? 'Bạn đã hủy cửa sổ thanh toán PayPal.'
+                : 'PayPal checkout was cancelled.'
+            );
+          },
           onError: (err: unknown) => {
             console.warn('PayPal Smart Button notice:', err);
             setPaymentError(
-              languageRef.current === 'vi'
-                ? 'Đã có lỗi xảy ra với cổng thanh toán PayPal. Vui lòng thử lại.'
-                : 'An error occurred with PayPal checkout. Please try again.'
+              err instanceof Error && err.message
+                ? err.message
+                : languageRef.current === 'vi'
+                  ? 'Đã có lỗi xảy ra với cổng thanh toán PayPal. Vui lòng thử lại.'
+                  : 'An error occurred with PayPal checkout. Please try again.'
             );
           }
-        }).render('#paypal-button-container').catch((err: unknown) => {
-          console.warn('Handled PayPal render exception:', err);
+        });
+
+        buttonsInstance.render(container).catch((err: unknown) => {
+          if (!isCancelled) {
+            console.warn('Handled PayPal render exception:', err);
+          }
         });
       } catch (e) {
-        console.warn('Error rendering PayPal buttons:', e);
+        if (!isCancelled) {
+          console.warn('Error rendering PayPal buttons:', e);
+        }
       }
     };
 
-    if (getPayPalGlobal()) {
-      setTimeout(renderPayPalButtons, 300);
-      return;
+    const scheduleRender = () => {
+      if (isCancelled) return;
+      renderTimer = setTimeout(renderPayPalButtons, 50);
+    };
+
+    const existingScript = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (getPayPalGlobal() && existingScript?.src === expectedSrc) {
+      scheduleRender();
+    } else {
+      if (existingScript && existingScript.src !== expectedSrc) {
+        existingScript.remove();
+      }
+      const script = (document.getElementById(scriptId) as HTMLScriptElement | null) || document.createElement('script');
+      if (!script.id) {
+        script.id = scriptId;
+        script.src = expectedSrc;
+        script.async = true;
+        script.addEventListener('load', scheduleRender);
+        script.addEventListener('error', () => {
+          if (!isCancelled) {
+            setPaymentError(
+              languageRef.current === 'vi'
+                ? 'Không thể tải PayPal SDK. Vui lòng kiểm tra kết nối mạng hoặc tắt trình chặn quảng cáo.'
+                : 'Failed to load PayPal SDK. Please check your network or disable ad blockers.'
+            );
+          }
+        });
+        document.body.appendChild(script);
+      } else {
+        script.addEventListener('load', scheduleRender);
+        if (getPayPalGlobal()) {
+          scheduleRender();
+        }
+      }
     }
 
-    const existingScript = document.getElementById(scriptId);
-    if (!existingScript) {
-      const script = document.createElement('script');
-      script.id = scriptId;
-      script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(paypalClientId)}&currency=USD`;
-      script.async = true;
-      script.onload = () => {
-        setTimeout(renderPayPalButtons, 300);
-      };
-      document.body.appendChild(script);
-    } else {
-      setTimeout(renderPayPalButtons, 300);
-    }
-  }, [paymentMethod, activeOrder, planType, billing, paypalClientId]);
+    return () => {
+      isCancelled = true;
+      if (renderTimer) {
+        clearTimeout(renderTimer);
+      }
+      if (buttonsInstance?.close) {
+        buttonsInstance.close().catch(() => {});
+      }
+      const container = document.getElementById('paypal-button-container');
+      if (container) {
+        container.innerHTML = '';
+      }
+    };
+  }, [paymentMethod, planType, billing, paypalClientId]);
 
   // Auto Polling Transaction Verification (Tự động check giao dịch mỗi 3s)
   useEffect(() => {
@@ -393,10 +452,6 @@ function CheckoutContent() {
               <div className="flex items-center justify-between border-b border-border-subtle pb-3">
                 <span className="text-xs font-bold text-heading uppercase">
                   {language === 'vi' ? '2. Thông tin giao dịch thanh toán' : '2. Payment Transaction Details'}
-                </span>
-                <span className="text-[10px] text-emerald-400 font-bold flex items-center gap-1 animate-pulse">
-                  <RefreshCw className="h-3 w-3 animate-spin" />
-                  {language === 'vi' ? 'Tự động kiểm tra giao dịch mỗi 3 giây' : 'Auto check transaction every 3s'}
                 </span>
               </div>
 

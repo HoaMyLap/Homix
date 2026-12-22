@@ -33,6 +33,7 @@ public class UserController {
                         "systemRole", user.getSystemRole() != null ? user.getSystemRole() : "USER",
                         "subscriptionPlan", user.getSubscriptionPlan() != null ? user.getSubscriptionPlan() : "FREE",
                         "subscriptionExpiresAt", user.getSubscriptionExpiresAt() != null ? user.getSubscriptionExpiresAt().toString() : "",
+                        "subscriptionAutoRenew", !Boolean.FALSE.equals(user.getSubscriptionAutoRenew()),
                         "hasPassword", user.getPasswordHash() != null && !user.getPasswordHash().isBlank() && !user.getPasswordHash().startsWith(AuthService.OAUTH_NO_PASSWORD_PREFIX)
                 )))
                 .orElse(ResponseEntity.notFound().build());
@@ -74,7 +75,8 @@ public class UserController {
                             "avatarUrl", saved.getAvatarUrl() != null ? saved.getAvatarUrl() : "",
                             "systemRole", saved.getSystemRole() != null ? saved.getSystemRole() : "USER",
                             "subscriptionPlan", saved.getSubscriptionPlan() != null ? saved.getSubscriptionPlan() : "FREE",
-                            "subscriptionExpiresAt", saved.getSubscriptionExpiresAt() != null ? saved.getSubscriptionExpiresAt().toString() : ""
+                            "subscriptionExpiresAt", saved.getSubscriptionExpiresAt() != null ? saved.getSubscriptionExpiresAt().toString() : "",
+                            "subscriptionAutoRenew", !Boolean.FALSE.equals(saved.getSubscriptionAutoRenew())
                     ));
                 })
                 .orElse(ResponseEntity.notFound().build());

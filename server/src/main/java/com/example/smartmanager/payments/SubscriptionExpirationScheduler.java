@@ -45,6 +45,7 @@ public class SubscriptionExpirationScheduler {
                     userRepository.findById(user.getId()).ifPresent(freshUser -> {
                         freshUser.setSubscriptionPlan("FREE");
                         freshUser.setSubscriptionExpiresAt(null);
+                        freshUser.setSubscriptionAutoRenew(true);
                         userRepository.save(freshUser);
                     });
                 });
