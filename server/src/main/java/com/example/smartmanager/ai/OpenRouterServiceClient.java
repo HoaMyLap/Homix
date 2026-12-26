@@ -20,12 +20,12 @@ import java.util.*;
 @Slf4j
 public class OpenRouterServiceClient {
 
-    public static final String EXCLUSIVE_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free";
+    public static final String EXCLUSIVE_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free";
 
     @Value("${app.ai.openrouter.api-key:${OPENROUTER_API_KEY:}}")
     private String openrouterApiKey;
 
-    @Value("${app.ai.openrouter.model:nvidia/nemotron-3-ultra-550b-a55b:free}")
+    @Value("${app.ai.openrouter.model:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free}")
     private String configuredModel = EXCLUSIVE_MODEL;
 
     @Value("${app.public-url:http://localhost:3000}")

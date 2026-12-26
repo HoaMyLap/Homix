@@ -40,6 +40,9 @@ public class TaskService {
     private com.example.smartmanager.minio.MinioService minioService;
 
     @Autowired(required = false)
+    private com.example.smartmanager.plans.PlanEntitlementService planEntitlementService;
+
+    @Autowired(required = false)
     private ProjectRepository projectRepository;
 
     @Autowired(required = false)
@@ -538,8 +541,12 @@ public class TaskService {
 
     @Transactional
     public TaskFileEntity saveTaskFile(String taskId, TaskFileEntity file, String uploaderId) {
+        UUID tId = UUID.fromString(taskId);
+        if (planEntitlementService != null) {
+            planEntitlementService.requireStorageQuotaForTask(tId, Math.max(0L, file.getSize()));
+        }
         file.setId(null);
-        file.setTaskId(UUID.fromString(taskId));
+        file.setTaskId(tId);
         if (uploaderId != null) {
             file.setUploaderId(UUID.fromString(uploaderId));
         }

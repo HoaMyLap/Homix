@@ -1,6 +1,8 @@
 package com.example.smartmanager.workspaces;
 
 import com.example.smartmanager.auth.UserPrincipal;
+import com.example.smartmanager.plans.PlanEntitlementService;
+import com.example.smartmanager.plans.WorkspaceEntitlementsDto;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -9,6 +11,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/workspaces")
@@ -16,6 +19,7 @@ import java.util.Map;
 public class WorkspaceController {
 
     private final WorkspaceService workspaceService;
+    private final PlanEntitlementService planEntitlementService;
 
     @PostMapping
     public ResponseEntity<?> createWorkspace(
@@ -34,6 +38,13 @@ public class WorkspaceController {
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
         List<WorkspaceEntity> workspaces = workspaceService.getUserWorkspaces(userPrincipal.getId());
         return ResponseEntity.ok(workspaces);
+    }
+
+    @GetMapping("/{id}/entitlements")
+    @PreAuthorize("@securityService.hasWorkspaceRole(#workspaceId, 'VIEWER')")
+    public ResponseEntity<WorkspaceEntitlementsDto> getWorkspaceEntitlements(
+            @PathVariable("id") String workspaceId) {
+        return ResponseEntity.ok(planEntitlementService.getEntitlementsForWorkspace(UUID.fromString(workspaceId)));
     }
 
     @PostMapping("/{id}/members")

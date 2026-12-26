@@ -60,6 +60,9 @@ public class ProjectService {
     @Autowired(required = false)
     private com.example.smartmanager.minio.MinioService minioService;
 
+    @Autowired(required = false)
+    private com.example.smartmanager.plans.PlanEntitlementService planEntitlementService;
+
     public static final int FREE_PLAN_MAX_PROJECTS_PER_WORKSPACE = 5;
 
     private String refreshUrl(String url) {
@@ -319,6 +322,9 @@ public class ProjectService {
     @Transactional
     public ProjectFileEntity saveProjectFile(String projectId, ProjectFileEntity file, String uploaderId) {
         UUID projId = UUID.fromString(projectId);
+        if (planEntitlementService != null) {
+            planEntitlementService.requireStorageQuotaForProject(projId, Math.max(0L, file.getSize()));
+        }
         // Prevent mass-assignment id hijacking
         file.setId(null);
         file.setProjectId(projId);

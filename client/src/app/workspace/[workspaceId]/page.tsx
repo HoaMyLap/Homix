@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
-import { api } from '@/lib/api';
+import { api, WorkspaceEntitlements } from '@/lib/api';
 import Sidebar from '@/components/Sidebar';
 import ChatWidget from '@/components/ChatWidget';
 import { useLanguage } from '@/lib/i18n';
@@ -25,6 +25,7 @@ import {
 } from '@/components/workspace/types';
 import WorkspaceModals from '@/components/workspace/WorkspaceModals';
 import WorkspaceDocumentExplorer from '@/components/workspace/WorkspaceDocumentExplorer';
+import UpgradeModal from '@/components/UpgradeModal';
 
 export default function WorkspaceDetailPage() {
   const router = useRouter();
@@ -98,6 +99,13 @@ export default function WorkspaceDetailPage() {
   const [overridePermissions, setOverridePermissions] = useState<Array<{ permission: string; allowed: boolean; inherited?: boolean }>>([]);
   const [overrideLoading, setOverrideLoading] = useState(false);
   const [myOverrides, setMyOverrides] = useState<Array<{ permission: string; allowed: boolean }>>([]);
+  const [entitlements, setEntitlements] = useState<WorkspaceEntitlements | null>(null);
+  const [upgradeModal, setUpgradeModal] = useState<{
+    isOpen: boolean;
+    requiredPlan: 'PRO' | 'ENTERPRISE';
+    featureTitle?: string;
+    description?: string;
+  }>({ isOpen: false, requiredPlan: 'ENTERPRISE' });
   
   // Deletion Request Modal state
   const [showDeletionRequestModal, setShowDeletionRequestModal] = useState(false);
@@ -177,17 +185,21 @@ export default function WorkspaceDetailPage() {
       setLoading(true);
       setPageError('');
       const myId = typeof window !== 'undefined' ? localStorage.getItem('userId') || '' : '';
-      const [wsList, projData, memberData, rolesData, myPermOverrides] = await Promise.all([
+      const [wsList, projData, memberData, rolesData, myPermOverrides, wsEntitlements] = await Promise.all([
         api.workspaces.list().catch(() => []),
         api.projects.list(workspaceId),
         api.workspaces.getMembers(workspaceId),
         api.workspaces.getRoles(workspaceId).catch(() => []),
         myId ? api.workspaces.getMemberPermissions(workspaceId, myId).catch(() => []) : Promise.resolve([]),
+        api.workspaces.getEntitlements(workspaceId).catch(() => null),
       ]);
       setProjects(projData || []);
       setMembers(memberData || []);
       setCustomRoles(rolesData || []);
       setMyOverrides((myPermOverrides as Array<{ permission: string; allowed: boolean }>) || []);
+      if (wsEntitlements) {
+        setEntitlements(wsEntitlements);
+      }
 
       const currentWs = (wsList || []).find((w: { id: string; name: string }) => w.id === workspaceId);
       if (currentWs) {
@@ -660,14 +672,36 @@ export default function WorkspaceDetailPage() {
   };
 
   const handleChangeMemberRoleWithCustom = async (userId: string, targetValue: string) => {
+    const isCustomRole = !['ADMIN', 'MEMBER', 'VIEWER'].includes(targetValue);
+    if (isCustomRole && entitlements && !entitlements.canUseCustomRbac) {
+      setUpgradeModal({
+        isOpen: true,
+        requiredPlan: 'ENTERPRISE',
+        featureTitle: language === 'vi' ? 'Gán vai trò tùy chỉnh (ENTERPRISE)' : 'Custom Role Assignment (ENTERPRISE)',
+        description:
+          language === 'vi'
+            ? 'Tạo và gán vai trò tùy chỉnh (Custom RBAC) chỉ khả dụng cho gói ENTERPRISE. Các gói FREE/PRO vẫn dùng 3 vai trò mặc định: ADMIN, MEMBER, VIEWER.'
+            : 'Custom RBAC roles are available on the ENTERPRISE plan.',
+      });
+      return;
+    }
     try {
-      const isCustomRole = !['ADMIN', 'MEMBER', 'VIEWER'].includes(targetValue);
       const updateData = isCustomRole 
         ? { role: 'MEMBER', roleId: targetValue } 
         : { role: targetValue, roleId: null };
       await api.workspaces.updateMemberRole(workspaceId, userId, updateData);
       loadData();
     } catch (err: unknown) {
+      const apiErr = err as Error & { code?: string };
+      if (apiErr.code === 'PLAN_UPGRADE_REQUIRED') {
+        setUpgradeModal({
+          isOpen: true,
+          requiredPlan: 'ENTERPRISE',
+          featureTitle: language === 'vi' ? 'Phân quyền RBAC tùy chỉnh' : 'Custom RBAC Matrix',
+          description: apiErr.message,
+        });
+        return;
+      }
       showCustomAlert(err instanceof Error ? err.message : 'Không thể cập nhật vai trò thành viên.');
     }
   };
@@ -688,6 +722,18 @@ export default function WorkspaceDetailPage() {
 
   const handleSaveRole = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (entitlements && !entitlements.canUseCustomRbac) {
+      setUpgradeModal({
+        isOpen: true,
+        requiredPlan: 'ENTERPRISE',
+        featureTitle: language === 'vi' ? 'Phân quyền RBAC tùy chỉnh (ENTERPRISE)' : 'Custom RBAC Matrix (ENTERPRISE)',
+        description:
+          language === 'vi'
+            ? 'Tạo/sửa vai trò tùy chỉnh và phân quyền chi tiết yêu cầu gói ENTERPRISE.'
+            : 'Creating/editing custom RBAC roles requires the ENTERPRISE plan.',
+      });
+      return;
+    }
     setRoleFormError('');
     setRoleFormLoading(true);
     try {
@@ -704,6 +750,16 @@ export default function WorkspaceDetailPage() {
       loadData();
       handleSelectRole(null);
     } catch (err: unknown) {
+      const apiErr = err as Error & { code?: string };
+      if (apiErr.code === 'PLAN_UPGRADE_REQUIRED') {
+        setUpgradeModal({
+          isOpen: true,
+          requiredPlan: 'ENTERPRISE',
+          featureTitle: language === 'vi' ? 'Phân quyền RBAC tùy chỉnh' : 'Custom RBAC Matrix',
+          description: apiErr.message,
+        });
+        return;
+      }
       setRoleFormError(err instanceof Error ? err.message : 'Không thể lưu vai trò.');
     } finally {
       setRoleFormLoading(false);
@@ -711,6 +767,14 @@ export default function WorkspaceDetailPage() {
   };
 
   const handleDeleteRole = (roleId: string) => {
+    if (entitlements && !entitlements.canUseCustomRbac) {
+      setUpgradeModal({
+        isOpen: true,
+        requiredPlan: 'ENTERPRISE',
+        featureTitle: language === 'vi' ? 'Phân quyền RBAC tùy chỉnh (ENTERPRISE)' : 'Custom RBAC Matrix (ENTERPRISE)',
+      });
+      return;
+    }
     showCustomConfirm('Bạn có chắc muốn xóa vai trò này? Các thành viên thuộc vai trò này sẽ trở về vai trò mặc định.', async () => {
       try {
         await api.workspaces.deleteRole(workspaceId, roleId);
@@ -746,6 +810,14 @@ export default function WorkspaceDetailPage() {
 
   const handleSaveOverrides = async () => {
     if (!overrideUser) return;
+    if (entitlements && !entitlements.canUseCustomRbac) {
+      setUpgradeModal({
+        isOpen: true,
+        requiredPlan: 'ENTERPRISE',
+        featureTitle: language === 'vi' ? 'Ghi đè quyền thành viên (ENTERPRISE)' : 'Member Permission Overrides (ENTERPRISE)',
+      });
+      return;
+    }
     setOverrideLoading(true);
     try {
       const overridesToSave = overridePermissions
@@ -759,6 +831,17 @@ export default function WorkspaceDetailPage() {
       showCustomAlert(`Đã cập nhật quyền chi tiết cho thành viên ${overrideUser.fullname}.`);
       loadData();
     } catch (err: unknown) {
+      const apiErr = err as Error & { code?: string };
+      if (apiErr.code === 'PLAN_UPGRADE_REQUIRED') {
+        setShowOverrideModal(false);
+        setUpgradeModal({
+          isOpen: true,
+          requiredPlan: 'ENTERPRISE',
+          featureTitle: language === 'vi' ? 'Ghi đè quyền thành viên' : 'Member Permission Overrides',
+          description: apiErr.message,
+        });
+        return;
+      }
       showCustomAlert(err instanceof Error ? err.message : 'Không thể lưu quyền chi tiết.');
     } finally {
       setOverrideLoading(false);
@@ -1183,11 +1266,30 @@ export default function WorkspaceDetailPage() {
                   </h4>
                   {checkPermission('WORKSPACE_ROLE_MANAGE') && (
                     <button
-                      onClick={() => setShowRoleMgrModal(true)}
+                      onClick={() => {
+                        if (entitlements && !entitlements.canUseCustomRbac) {
+                          setUpgradeModal({
+                            isOpen: true,
+                            requiredPlan: 'ENTERPRISE',
+                            featureTitle: language === 'vi' ? 'Phân quyền RBAC tùy chỉnh (ENTERPRISE)' : 'Custom RBAC Matrix (ENTERPRISE)',
+                            description:
+                              language === 'vi'
+                                ? 'Gói hiện tại hỗ trợ đầy đủ 3 vai trò mặc định (ADMIN, MEMBER, VIEWER). Nâng cấp ENTERPRISE để tạo vai trò tùy chỉnh và ghi đè từng quyền.'
+                                : 'Upgrade to ENTERPRISE to create custom RBAC roles and member permission overrides.',
+                          });
+                          return;
+                        }
+                        setShowRoleMgrModal(true);
+                      }}
                       className="text-[10px] font-bold text-primary hover:underline flex items-center gap-1 cursor-pointer bg-transparent border-0"
                     >
                       <Layers className="h-3 w-3" />
                       {language === 'vi' ? 'Quản lý vai trò' : 'Manage Roles'}
+                      {entitlements && !entitlements.canUseCustomRbac && (
+                        <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[8px] font-black">
+                          ENT
+                        </span>
+                      )}
                     </button>
                   )}
                 </div>
@@ -1353,6 +1455,14 @@ export default function WorkspaceDetailPage() {
           approvalsLoading={approvalsLoading}
           handleRejectDeletion={handleRejectDeletion}
           handleApproveDeletion={handleApproveDeletion}
+        />
+
+        <UpgradeModal
+          isOpen={upgradeModal.isOpen}
+          onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+          requiredPlan={upgradeModal.requiredPlan}
+          featureTitle={upgradeModal.featureTitle}
+          description={upgradeModal.description}
         />
 
       {workspaceId && workspaceName && (

@@ -1,5 +1,7 @@
 package com.example.smartmanager.config;
 
+import com.example.smartmanager.plans.PlanQuotaExceededException;
+import com.example.smartmanager.plans.PlanUpgradeRequiredException;
 import jakarta.persistence.OptimisticLockException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -82,6 +84,30 @@ public class GlobalExceptionHandler {
     public ResponseEntity<?> handleNoResource(NoResourceFoundException exc) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(Map.of("error", "Đường dẫn API không tồn tại."));
+    }
+
+    @ExceptionHandler(PlanUpgradeRequiredException.class)
+    public ResponseEntity<?> handlePlanUpgradeRequired(PlanUpgradeRequiredException exc) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of(
+                        "code", "PLAN_UPGRADE_REQUIRED",
+                        "requiredPlan", exc.getRequiredPlan(),
+                        "feature", exc.getFeature(),
+                        "error", exc.getMessage() != null ? exc.getMessage() : "Tính năng yêu cầu nâng cấp gói dịch vụ."
+                ));
+    }
+
+    @ExceptionHandler(PlanQuotaExceededException.class)
+    public ResponseEntity<?> handlePlanQuotaExceeded(PlanQuotaExceededException exc) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(Map.of(
+                        "code", "PLAN_QUOTA_EXCEEDED",
+                        "plan", exc.getPlan(),
+                        "feature", exc.getFeature(),
+                        "limit", exc.getLimit(),
+                        "used", exc.getUsed(),
+                        "error", exc.getMessage() != null ? exc.getMessage() : "Đã vượt giới hạn lượt sử dụng trong ngày của gói hiện tại."
+                ));
     }
 
     @ExceptionHandler(AccessDeniedException.class)

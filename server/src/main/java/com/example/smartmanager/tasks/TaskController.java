@@ -3,6 +3,9 @@ package com.example.smartmanager.tasks;
 import com.example.smartmanager.ai.AiJob;
 import com.example.smartmanager.ai.AiWorker;
 import com.example.smartmanager.auth.UserPrincipal;
+import com.example.smartmanager.plans.PlanEntitlementService;
+import com.example.smartmanager.plans.PlanQuotaExceededException;
+import com.example.smartmanager.plans.PlanUpgradeRequiredException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +16,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/tasks")
@@ -21,6 +25,7 @@ public class TaskController {
 
     private final TaskService taskService;
     private final StringRedisTemplate redisTemplate;
+    private final PlanEntitlementService planEntitlementService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @PostMapping
@@ -132,6 +137,7 @@ public class TaskController {
             @AuthenticationPrincipal UserPrincipal userPrincipal) {
         try {
             TaskEntity task = taskService.getTaskById(taskId);
+            planEntitlementService.requireAiAccessForProjectAndConsumeQuota(task.getProjectId(), "AI_SUBTASKS");
             AiJob job = new AiJob(
                     task.getId().toString(),
                     task.getTitle(),
@@ -146,6 +152,8 @@ public class TaskController {
                     "status", "QUEUED",
                     "taskId", taskId
             ));
+        } catch (PlanUpgradeRequiredException | PlanQuotaExceededException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -155,8 +163,11 @@ public class TaskController {
     @PreAuthorize("@securityService.hasTaskRole(#taskId, 'MEMBER')")
     public ResponseEntity<?> suggestAiSubtasks(@PathVariable("id") String taskId) {
         try {
+            planEntitlementService.requireAiAccessForTaskAndConsumeQuota(UUID.fromString(taskId), "AI_SUBTASKS");
             List<String> suggestions = taskService.suggestAiSubtasks(taskId);
             return ResponseEntity.ok(Map.of("suggestions", suggestions));
+        } catch (PlanUpgradeRequiredException | PlanQuotaExceededException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

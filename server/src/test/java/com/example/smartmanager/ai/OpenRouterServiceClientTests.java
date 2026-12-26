@@ -32,7 +32,7 @@ class OpenRouterServiceClientTests {
 
     @Test
     void testGenerateContentWithoutApiKeyThrowsIllegalStateException() {
-        assertEquals("nvidia/nemotron-3-ultra-550b-a55b:free", OpenRouterServiceClient.EXCLUSIVE_MODEL);
+        assertEquals("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", OpenRouterServiceClient.EXCLUSIVE_MODEL);
         assertThrows(IllegalStateException.class, () -> client.generateContent("Phân rã công việc mẫu"));
     }
 }

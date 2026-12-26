@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback, Suspense } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, WorkspaceEntitlements } from '@/lib/api';
 import { useProjectSocket } from '@/hooks/useProjectSocket';
 import Sidebar from '@/components/Sidebar';
 import ChatWidget from '@/components/ChatWidget';
@@ -23,6 +23,7 @@ import KanbanListView from '@/components/kanban/KanbanListView';
 import ProjectFilesManager from '@/components/kanban/ProjectFilesManager';
 import TaskDetailDrawer, { DrawerTabType } from '@/components/kanban/TaskDetailDrawer';
 import AiReportModal from '@/components/kanban/AiReportModal';
+import UpgradeModal from '@/components/UpgradeModal';
 import {
   CreateTaskModal,
   AiSmartSearchModal,
@@ -80,6 +81,13 @@ function ProjectKanbanPageContent() {
     useState<WorkspaceMemberInfo | null>(null);
   const [customRoles, setCustomRoles] = useState<CustomRoleInfo[]>([]);
   const [myOverrides, setMyOverrides] = useState<PermissionOverrideInfo[]>([]);
+  const [entitlements, setEntitlements] = useState<WorkspaceEntitlements | null>(null);
+  const [upgradeModal, setUpgradeModal] = useState<{
+    isOpen: boolean;
+    requiredPlan: 'PRO' | 'ENTERPRISE';
+    featureTitle?: string;
+    description?: string;
+  }>({ isOpen: false, requiredPlan: 'PRO' });
   const [highlightCommentId, setHighlightCommentId] = useState<string | null>(null);
 
   // Custom dialog modal states
@@ -334,13 +342,14 @@ function ProjectKanbanPageContent() {
           setWorkspaceId(proj.workspaceId);
           try {
             const myUid = localStorage.getItem('userId') || '';
-            const [wsList, wsMembers, rolesData, myPermOverrides] = await Promise.all([
+            const [wsList, wsMembers, rolesData, myPermOverrides, wsEntitlements] = await Promise.all([
               api.workspaces.list().catch(() => []),
               api.workspaces.getMembers(proj.workspaceId),
               api.workspaces.getRoles(proj.workspaceId).catch(() => []),
               myUid
                 ? api.workspaces.getMemberPermissions(proj.workspaceId, myUid).catch(() => [])
                 : Promise.resolve([]),
+              api.workspaces.getEntitlements(proj.workspaceId).catch(() => null),
             ]);
 
             const myWsMem = (wsMembers || []).find(
@@ -349,6 +358,9 @@ function ProjectKanbanPageContent() {
             setCurrentUserWorkspaceMember(myWsMem || null);
             setCustomRoles(rolesData || []);
             setMyOverrides((myPermOverrides as PermissionOverrideInfo[]) || []);
+            if (wsEntitlements) {
+              setEntitlements(wsEntitlements);
+            }
             const currentWs = (wsList || []).find(
               (w: { id: string; name: string }) => w.id === proj.workspaceId
             );
@@ -473,6 +485,18 @@ function ProjectKanbanPageContent() {
 
   const handleAiSmartSearch = async () => {
     if (!aiSearchQuery.trim()) return;
+    if (entitlements && !entitlements.canUseAi) {
+      setUpgradeModal({
+        isOpen: true,
+        requiredPlan: 'PRO',
+        featureTitle: language === 'vi' ? 'AI Smart Search (PRO)' : 'AI Smart Search (PRO)',
+        description:
+          language === 'vi'
+            ? 'Tìm kiếm ngữ nghĩa thông minh bằng AI chỉ khả dụng cho Workspace thuộc gói PRO hoặc ENTERPRISE.'
+            : 'Semantic AI search is available on PRO and ENTERPRISE workspaces.',
+      });
+      return;
+    }
     setAiSearchLoading(true);
     setAiSearchError('');
     try {
@@ -480,6 +504,16 @@ function ProjectKanbanPageContent() {
       setAiSearchResults(results || []);
       setShowAiSearchModal(true);
     } catch (err: unknown) {
+      const apiErr = err as Error & { code?: string; requiredPlan?: string };
+      if (apiErr.code === 'PLAN_UPGRADE_REQUIRED' || apiErr.code === 'PLAN_QUOTA_EXCEEDED') {
+        setUpgradeModal({
+          isOpen: true,
+          requiredPlan: apiErr.requiredPlan === 'ENTERPRISE' || apiErr.code === 'PLAN_QUOTA_EXCEEDED' ? 'ENTERPRISE' : 'PRO',
+          featureTitle: language === 'vi' ? 'AI Smart Search' : 'AI Smart Search',
+          description: apiErr.message,
+        });
+        return;
+      }
       setAiSearchResults([]);
       setAiSearchError(
         err instanceof Error ? err.message : 'Lỗi khi kết nối tới trợ lý AI.'
@@ -1356,6 +1390,18 @@ function ProjectKanbanPageContent() {
 
   const handleGenerateAiSubtasks = async () => {
     if (!selectedTask || !canEditTask) return;
+    if (entitlements && !entitlements.canUseAi) {
+      setUpgradeModal({
+        isOpen: true,
+        requiredPlan: 'PRO',
+        featureTitle: language === 'vi' ? 'AI gợi ý Subtasks (PRO)' : 'AI Subtask Suggestions (PRO)',
+        description:
+          language === 'vi'
+            ? 'Tự động phân rã công việc con bằng AI chỉ khả dụng cho Workspace thuộc gói PRO hoặc ENTERPRISE.'
+            : 'AI subtask breakdown is available on PRO and ENTERPRISE workspaces.',
+      });
+      return;
+    }
     setAiSubtaskLoading(true);
     try {
       const res = await api.tasks.suggestSubtasks(selectedTask.id);
@@ -1370,6 +1416,16 @@ function ProjectKanbanPageContent() {
       setAiSubtaskSuggestions(suggestions);
       setShowAiSubtaskModal(true);
     } catch (err: unknown) {
+      const apiErr = err as Error & { code?: string; requiredPlan?: string };
+      if (apiErr.code === 'PLAN_UPGRADE_REQUIRED' || apiErr.code === 'PLAN_QUOTA_EXCEEDED') {
+        setUpgradeModal({
+          isOpen: true,
+          requiredPlan: apiErr.requiredPlan === 'ENTERPRISE' || apiErr.code === 'PLAN_QUOTA_EXCEEDED' ? 'ENTERPRISE' : 'PRO',
+          featureTitle: language === 'vi' ? 'AI gợi ý Subtasks' : 'AI Subtask Suggestions',
+          description: apiErr.message,
+        });
+        return;
+      }
       showCustomAlert(err instanceof Error ? err.message : 'AI phân rã việc thất bại.');
     } finally {
       setAiSubtaskLoading(false);
@@ -1424,6 +1480,18 @@ function ProjectKanbanPageContent() {
 
   const handleFetchAiSummary = useCallback(
     async (force: boolean = false) => {
+      if (entitlements && !entitlements.canUseAi) {
+        setUpgradeModal({
+          isOpen: true,
+          requiredPlan: 'PRO',
+          featureTitle: language === 'vi' ? 'AI Báo cáo tiến độ (PRO)' : 'AI Progress Report (PRO)',
+          description:
+            language === 'vi'
+              ? 'Báo cáo phân tích tiến độ bằng AI chỉ khả dụng cho Workspace thuộc gói PRO hoặc ENTERPRISE.'
+              : 'AI project progress reports are available on PRO and ENTERPRISE workspaces.',
+        });
+        return;
+      }
       setShowAiSummaryModal(true);
 
       // Nếu đã có tiến trình chạy nền rồi và không ép tạo lại -> chỉ mở lại modal xem tiến độ, không gọi trùng
@@ -1453,13 +1521,25 @@ function ProjectKanbanPageContent() {
           setAiSummaryLoading(false);
         }
       } catch (err: unknown) {
+        const apiErr = err as Error & { code?: string; requiredPlan?: string };
+        if (apiErr.code === 'PLAN_UPGRADE_REQUIRED' || apiErr.code === 'PLAN_QUOTA_EXCEEDED') {
+          setShowAiSummaryModal(false);
+          setAiSummaryLoading(false);
+          setUpgradeModal({
+            isOpen: true,
+            requiredPlan: apiErr.requiredPlan === 'ENTERPRISE' || apiErr.code === 'PLAN_QUOTA_EXCEEDED' ? 'ENTERPRISE' : 'PRO',
+            featureTitle: language === 'vi' ? 'AI Báo cáo tiến độ' : 'AI Progress Report',
+            description: apiErr.message,
+          });
+          return;
+        }
         setAiSummaryContent(
           'Lỗi: ' + (err instanceof Error ? err.message : 'Không thể lấy báo cáo AI.')
         );
         setAiSummaryLoading(false);
       }
     },
-    [aiSummaryLoading, aiSummaryContent, isReportStale, aiSummaryLanguage, language, projectId]
+    [aiSummaryLoading, aiSummaryContent, isReportStale, aiSummaryLanguage, language, projectId, entitlements]
   );
 
   // Đồng bộ trạng thái báo cáo AI nền mỗi khi mở dự án hoặc đổi ngôn ngữ
@@ -1702,7 +1782,21 @@ function ProjectKanbanPageContent() {
             setModalStatus('TODO');
             setShowTaskModal(true);
           }}
-          onOpenExcelModal={() => setShowExcelTaskModal(true)}
+          onOpenExcelModal={() => {
+            if (entitlements && !entitlements.canUseExcelAndPdf) {
+              setUpgradeModal({
+                isOpen: true,
+                requiredPlan: 'PRO',
+                featureTitle: language === 'vi' ? 'Nhập / Xuất Excel (PRO)' : 'Excel Import / Export (PRO)',
+                description:
+                  language === 'vi'
+                    ? 'Nhập/Xuất danh sách công việc hàng loạt qua Excel (.xlsx) chỉ khả dụng từ gói PRO trở lên.'
+                    : 'Batch Excel (.xlsx) import/export is available on PRO and ENTERPRISE plans.',
+              });
+              return;
+            }
+            setShowExcelTaskModal(true);
+          }}
           onFetchAiSummary={() => handleFetchAiSummary(false)}
           aiSummaryLoading={aiSummaryLoading}
           onRequestLeaveProject={handleRequestLeaveProject}
@@ -1920,6 +2014,14 @@ function ProjectKanbanPageContent() {
         <ImageLightboxModal previewImage={previewImage} onClose={() => setPreviewImage(null)} />
 
         <CustomDialogModal dialogConfig={dialogConfig} />
+
+        <UpgradeModal
+          isOpen={upgradeModal.isOpen}
+          onClose={() => setUpgradeModal((prev) => ({ ...prev, isOpen: false }))}
+          requiredPlan={upgradeModal.requiredPlan}
+          featureTitle={upgradeModal.featureTitle}
+          description={upgradeModal.description}
+        />
 
         <LikesModal
           likesModalConfig={likesModalConfig}

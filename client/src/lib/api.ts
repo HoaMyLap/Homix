@@ -40,11 +40,34 @@ async function request(path: string, options: RequestInit = {}) {
     }
     const errorData = await response.json().catch(() => ({}));
     console.error(`API Error: [${response.status}] ${options.method || 'GET'} ${path}`, errorData);
-    throw new Error(errorData.error || errorData.message || response.statusText || `Lỗi ${response.status}: Có lỗi xảy ra`);
+    const err = new Error(
+      errorData.error || errorData.message || response.statusText || `Lỗi ${response.status}: Có lỗi xảy ra`
+    ) as Error & { status?: number; code?: string; requiredPlan?: string; feature?: string };
+    err.status = response.status;
+    if (errorData.code) err.code = errorData.code;
+    if (errorData.requiredPlan) err.requiredPlan = errorData.requiredPlan;
+    if (errorData.feature) err.feature = errorData.feature;
+    throw err;
   }
 
   if (response.status === 204) return null;
   return response.json().catch(() => null);
+}
+
+export interface WorkspaceEntitlements {
+  workspaceId: string;
+  ownerId: string | null;
+  plan: 'FREE' | 'PRO' | 'ENTERPRISE';
+  maxWorkspaces: number;
+  maxProjectsPerWorkspace: number;
+  canUseAi: boolean;
+  aiDailyLimit: number;
+  aiDailyUsed: number;
+  aiDailyRemaining: number;
+  canUseExcelAndPdf: boolean;
+  canUseCustomRbac: boolean;
+  storageLimitBytes: number;
+  storageUsedBytes: number;
 }
 
 export interface FileRecordInput {
@@ -88,6 +111,8 @@ export const api = {
   },
   workspaces: {
     list: () => request('/workspaces'),
+    getEntitlements: (workspaceId: string): Promise<WorkspaceEntitlements> =>
+      request(`/workspaces/${workspaceId}/entitlements`),
     create: (data: { name: string; description?: string }) =>
       request('/workspaces', { method: 'POST', body: JSON.stringify(data) }),
     delete: (workspaceId: string) => request(`/workspaces/${workspaceId}`, { method: 'DELETE' }),

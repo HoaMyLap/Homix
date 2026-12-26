@@ -46,8 +46,8 @@ export default function PricingPage() {
     {
       q: language === 'vi' ? 'Tính năng AI Assistant hoạt động như thế nào?' : 'How does the AI Assistant work?',
       a: language === 'vi' 
-        ? 'Trợ lý AI tích hợp mô hình NVIDIA Nemotron 3 Ultra (550B) qua OpenRouter giúp phân tích báo cáo tiến độ 5 phần, tự động tách nhỏ công việc (Subtasks) và tìm kiếm ngữ nghĩa thông minh.' 
-        : 'The AI Assistant integrates NVIDIA Nemotron 3 Ultra (550B) via OpenRouter to generate 5-part progress reports, breakdown subtasks, and perform semantic search.'
+        ? 'Trợ lý AI tích hợp mô hình NVIDIA Nemotron qua OpenRouter giúp phân tích báo cáo tiến độ 5 phần, tự động tách nhỏ công việc (Subtasks) và tìm kiếm ngữ nghĩa thông minh. Áp dụng cho gói PRO (30 lượt/ngày/Workspace) và ENTERPRISE (không giới hạn & ưu tiên).' 
+        : 'The AI Assistant integrates NVIDIA Nemotron via OpenRouter to generate 5-part progress reports, breakdown subtasks, and perform semantic search. Available on PRO (30 req/day/Workspace) and ENTERPRISE (unlimited & priority).'
     },
     {
       q: language === 'vi' ? 'Dữ liệu của tôi có được bảo mật không?' : 'Is my data secure?',
@@ -132,15 +132,23 @@ export default function PricingPage() {
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Lưu trữ tài liệu MinIO S3 tiêu chuẩn' : 'Standard MinIO S3 Document storage'}</span>
+                <span>{language === 'vi' ? '500 MB Lưu trữ tài liệu MinIO S3' : '500 MB MinIO S3 Document storage'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Trải nghiệm Trợ lý AI Nemotron 3 Ultra' : 'NVIDIA Nemotron 3 Ultra AI Assistant'}</span>
+                <span>{language === 'vi' ? 'Vai trò mặc định: Admin, Member, Viewer' : 'Default roles: Admin, Member, Viewer'}</span>
               </li>
               <li className="flex items-center gap-2.5 opacity-50">
                 <Check className="h-4 w-4 text-muted shrink-0" />
-                <span className="line-through">{language === 'vi' ? 'Mở khóa giới hạn Workspace & Dự án' : 'Unlimited Workspaces & Projects'}</span>
+                <span className="line-through">{language === 'vi' ? 'Trợ lý AI (Subtasks, Báo cáo & Smart Search)' : 'AI Assistant (Subtasks, Reports & Smart Search)'}</span>
+              </li>
+              <li className="flex items-center gap-2.5 opacity-50">
+                <Check className="h-4 w-4 text-muted shrink-0" />
+                <span className="line-through">{language === 'vi' ? 'Nhập / Xuất Excel (.xlsx) & Xuất PDF' : 'Excel (.xlsx) Import/Export & PDF Reports'}</span>
+              </li>
+              <li className="flex items-center gap-2.5 opacity-50">
+                <Check className="h-4 w-4 text-muted shrink-0" />
+                <span className="line-through">{language === 'vi' ? 'Phân quyền RBAC Ma trận Tùy chỉnh' : 'Custom RBAC Permission Matrix'}</span>
               </li>
             </ul>
           </div>
@@ -194,7 +202,7 @@ export default function PricingPage() {
               </li>
               <li className="flex items-center gap-2.5 font-semibold text-heading">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Trợ lý AI 24/7 (Báo cáo 5 phần & Smart Search)' : '24/7 AI Assistant (5-part Report & Smart Search)'}</span>
+                <span>{language === 'vi' ? 'Trợ lý AI: 30 lượt/ngày/Workspace (Subtasks, Báo cáo & Smart Search)' : 'AI Assistant: 30 req/day/Workspace (Subtasks, Report & Smart Search)'}</span>
               </li>
               <li className="flex items-center gap-2.5 font-semibold text-heading">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
@@ -247,7 +255,7 @@ export default function PricingPage() {
               </li>
               <li className="flex items-center gap-2.5 font-semibold text-heading">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{language === 'vi' ? 'Luồng xử lý AI ưu tiên (NVIDIA Nemotron 3 Ultra)' : 'Priority AI Worker Queue (NVIDIA Nemotron 3 Ultra)'}</span>
+                <span>{language === 'vi' ? 'AI không giới hạn & luồng xử lý ưu tiên' : 'Unlimited Priority AI Worker Queue'}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />

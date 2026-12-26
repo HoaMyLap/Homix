@@ -1,5 +1,6 @@
 package com.example.smartmanager.workspaces;
 
+import com.example.smartmanager.plans.PlanEntitlementService;
 import lombok.RequiredArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -30,6 +31,7 @@ public class WorkspaceRoleController {
     private final com.example.smartmanager.projects.ProjectRepository projectRepository;
     private final com.example.smartmanager.projects.ProjectMemberRepository projectMemberRepository;
     private final SimpMessagingTemplate messagingTemplate;
+    private final PlanEntitlementService planEntitlementService;
 
     @Data
     @NoArgsConstructor
@@ -93,6 +95,7 @@ public class WorkspaceRoleController {
         }
 
         UUID wsId = UUID.fromString(workspaceId);
+        planEntitlementService.requireCustomRbacAccess(wsId);
         WorkspaceRoleEntity role = new WorkspaceRoleEntity();
         role.setWorkspaceId(wsId);
         role.setName(req.getName().trim());
@@ -120,6 +123,7 @@ public class WorkspaceRoleController {
             @PathVariable("roleId") String roleId,
             @RequestBody CreateRoleRequest req) {
         UUID rId = UUID.fromString(roleId);
+        planEntitlementService.requireCustomRbacAccess(UUID.fromString(workspaceId));
         WorkspaceRoleEntity role = roleRepository.findById(rId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy vai trò"));
         if (!role.getWorkspaceId().toString().equals(workspaceId)) {
@@ -160,6 +164,7 @@ public class WorkspaceRoleController {
             @PathVariable("workspaceId") String workspaceId,
             @PathVariable("roleId") String roleId) {
         UUID rId = UUID.fromString(roleId);
+        planEntitlementService.requireCustomRbacAccess(UUID.fromString(workspaceId));
         WorkspaceRoleEntity role = roleRepository.findById(rId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy vai trò"));
         if (!role.getWorkspaceId().toString().equals(workspaceId)) {
@@ -208,6 +213,7 @@ public class WorkspaceRoleController {
             @RequestBody List<PermissionOverrideDto> req) {
         UUID wsId = UUID.fromString(workspaceId);
         UUID uId = UUID.fromString(userId);
+        planEntitlementService.requireCustomRbacAccess(wsId);
 
         WorkspaceEntity ws = workspaceRepository.findById(wsId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy không gian làm việc"));
@@ -275,6 +281,9 @@ public class WorkspaceRoleController {
         String customRoleIdStr = null;
         if (req.getRoleId() != null && !req.getRoleId().isBlank()) {
             UUID customRoleId = UUID.fromString(req.getRoleId().trim());
+            if (!customRoleId.equals(member.getRoleId())) {
+                planEntitlementService.requireCustomRbacAccess(wsId);
+            }
             WorkspaceRoleEntity customRole = roleRepository.findById(customRoleId)
                     .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy vai trò tùy chỉnh"));
             if (!customRole.getWorkspaceId().equals(wsId)) {

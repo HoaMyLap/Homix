@@ -63,6 +63,9 @@ public class WorkspaceService {
     @Autowired(required = false)
     private InvitationRepository invitationRepository;
 
+    @Autowired(required = false)
+    private com.example.smartmanager.plans.PlanEntitlementService planEntitlementService;
+
     private String refreshUrl(String url) {
         return minioService != null ? minioService.refreshPresignedUrlIfNeeded(url) : url;
     }
@@ -438,6 +441,9 @@ public class WorkspaceService {
     @Transactional
     public WorkspaceFileEntity saveWorkspaceFile(String workspaceId, WorkspaceFileEntity file, String uploaderId) {
         UUID wsId = UUID.fromString(workspaceId);
+        if (planEntitlementService != null) {
+            planEntitlementService.requireStorageQuotaForWorkspace(wsId, Math.max(0L, file.getSize()));
+        }
         // Prevent mass-assignment id hijacking
         file.setId(null);
         file.setWorkspaceId(wsId);

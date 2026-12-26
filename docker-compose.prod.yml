@@ -97,7 +97,7 @@ services:
       - JWT_EXPIRATION=86400000
       - APP_PUBLIC_URL=${PUBLIC_URL:-https://homix.kamy.space}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
-      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-nvidia/nemotron-3-ultra-550b-a55b:free}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free}
       - MINIO_ENDPOINT=http://minio:9000
       - MINIO_PUBLIC_ENDPOINT=${PUBLIC_URL:-https://homix.kamy.space}
       - MINIO_REWRITE_PRESIGNED_URL=true
